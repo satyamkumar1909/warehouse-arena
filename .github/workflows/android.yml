@@ -1,0 +1,84 @@
+# Builds the Android app (APK + AAB) on GitHub's servers.
+# Run it from the Actions tab: "Build Android app" -> "Run workflow".
+# The finished files are under the run's "Artifacts" section.
+#
+# Signing (needed to update the installed app and for Play Store), add these in
+# Settings -> Secrets and variables -> Actions -> New repository secret:
+#   KEYSTORE_BASE64    the signing.keystore file as base64 text
+#   KEYSTORE_PASSWORD  "Key store password" from signing-key-info.txt
+#   KEY_ALIAS          "Key alias" from signing-key-info.txt
+#   KEY_PASSWORD       "Key password" from signing-key-info.txt
+# Without these secrets a test (debug) APK is built instead.
+name: Build Android app
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    env:
+      HAS_KEY: ${{ secrets.KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Capacitor
+        run: npm install
+
+      - name: Copy the game into the app
+        run: npm run www
+
+      - name: Create the Android project
+        run: |
+          npx cap add android
+          npx @capacitor/assets generate --android --iconBackgroundColor '#15171a' --splashBackgroundColor '#15171a'
+          npm run native
+          npx cap sync android
+
+      - name: Build signed release (APK + AAB)
+        if: env.HAS_KEY == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.keystore"
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease bundleRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          mkdir -p ../out
+          cp app/build/outputs/apk/release/app-release.apk ../out/WarehouseArena.apk
+          cp app/build/outputs/bundle/release/app-release.aab ../out/WarehouseArena.aab
+          rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Build test APK (no signing key set)
+        if: env.HAS_KEY != 'true'
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+          mkdir -p ../out
+          cp app/build/outputs/apk/debug/app-debug.apk ../out/WarehouseArena-test.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WarehouseArena-android-${{ github.run_number }}
+          path: app/out/*
+          if-no-files-found: error

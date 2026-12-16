@@ -7,7 +7,7 @@
 #   KEYSTORE_BASE64    the signing.keystore file as base64 text
 #   KEYSTORE_PASSWORD  "Key store password" from signing-key-info.txt
 #   KEY_ALIAS          "Key alias" from signing-key-info.txt
-#   KEY_PASSWORD       "Key password" from signing-key-info.txt
+#   KEY_PASSWORD       (optional) only if the key has its own password; otherwise KEYSTORE_PASSWORD is used
 # Without these secrets a test (debug) APK is built instead.
 name: Build Android app
 
@@ -53,7 +53,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD }}
         run: |
           echo "$KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.keystore"
           cd android

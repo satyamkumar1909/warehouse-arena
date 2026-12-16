@@ -1,0 +1,46 @@
+# Makes a NEW signing key for the Android app. Run it ONCE only.
+# Before running, add these secrets (Settings -> Secrets and variables -> Actions):
+#   KEYSTORE_PASSWORD  a new password you choose (at least 6 characters)
+#   KEY_ALIAS          a short name for the key, e.g. battlearena
+# The key file comes out under the run's "Artifacts" (kept for 1 day): download it,
+# keep release.keystore safe (Google Drive), and paste keystore-base64.txt into the
+# KEYSTORE_BASE64 secret. Then delete this workflow file.
+name: Make signing key (run once)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Create the key
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Add the KEYSTORE_PASSWORD and KEY_ALIAS secrets first"; exit 1
+          fi
+          if [ ${#KEYSTORE_PASSWORD} -lt 6 ]; then
+            echo "::error::KEYSTORE_PASSWORD must be at least 6 characters"; exit 1
+          fi
+          mkdir out
+          keytool -genkeypair -noprompt \
+            -keystore out/release.keystore -storetype PKCS12 \
+            -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
+            -dname "CN=Battle Arena Warehouse Wars, O=YAMRAJ, C=IN"
+          base64 -w0 out/release.keystore > out/keystore-base64.txt
+          keytool -list -keystore out/release.keystore -storepass "$KEYSTORE_PASSWORD" | grep -i "fingerprint" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signing-key
+          path: out/*
+          retention-days: 1

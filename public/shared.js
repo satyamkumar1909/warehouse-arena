@@ -187,6 +187,10 @@
     if (!MAP.some(b => b.h > 0.6 && overlapsBox(x, z, 1.2, b))) WAYPOINTS.push([x, z]);
   }
 
+  // Character look: "<hairStyle 0-3>-<hairColor 0-7>-<outfitColor 0-7>"
+  const cleanSkin = sk => /^[0-3]-[0-7]-[0-7]$/.test(String(sk || '')) ? String(sk) : randomSkin();
+  const randomSkin = () => `${Math.floor(Math.random() * 4)}-${Math.floor(Math.random() * 8)}-${Math.floor(Math.random() * 8)}`;
+
   const COLORS = ['#e8553f', '#3f8fe8', '#f2c230', '#46c26a', '#b25fe0', '#f08a2c', '#3cc7c2', '#e05fa8', '#9aa0a8', '#7c5c3c'];
   const BOT_NAMES = ['Rocky', 'Viper', 'Ghost', 'Shadow', 'Blaze', 'Tiger', 'Cobra', 'Rider', 'Storm', 'Falcon', 'Hunter', 'Joker'];
 
@@ -209,9 +213,9 @@
       this.diff = DIFFICULTY[this.difficulty];
     }
 
-    addPlayer(id, name, bot) {
+    addPlayer(id, name, bot, skin) {
       const p = {
-        id, name: String(name || 'Player').slice(0, 14), bot: !!bot,
+        id, name: String(name || 'Player').slice(0, 14), bot: !!bot, skin: cleanSkin(skin),
         x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, mv: 0,
         hp: C.HP, kills: 0, deaths: 0, dead: false, respawnAt: 0,
         ammo: C.MAG, reloadUntil: 0, lastShot: -1e9,
@@ -394,7 +398,7 @@
       for (const id in this.players) {
         const p = this.players[id];
         ps.push([p.id, p.name, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(3), +p.pitch.toFixed(3),
-          p.hp, p.kills, p.deaths, p.dead ? 1 : 0, p.bot ? 1 : 0, p.color, p.ammo, p.reloadUntil ? 1 : 0, +(p.mv || 0).toFixed(2)]);
+          p.hp, p.kills, p.deaths, p.dead ? 1 : 0, p.bot ? 1 : 0, p.color, p.ammo, p.reloadUntil ? 1 : 0, +(p.mv || 0).toFixed(2), p.skin]);
       }
       return { t: 'snap', p: ps, ph: this.phase, tl: Math.max(0, Math.round(((this.phase === 'end' ? this.resetAt : this.matchEnd) - this.now) / 1000)) };
     }
@@ -402,6 +406,6 @@
     takeEvents() { const e = this.events; this.events = []; return e; }
   }
 
-  const API = { C, DIFFICULTY, MAP, SPAWNS, WAYPOINTS, World, move, groundAt, rayWorld, rayPlayers, rayBox, norm, dirFromAngles, angDiff };
+  const API = { C, DIFFICULTY, cleanSkin, randomSkin, MAP, SPAWNS, WAYPOINTS, World, move, groundAt, rayWorld, rayPlayers, rayBox, norm, dirFromAngles, angDiff };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Arena = API;
 })(typeof self !== 'undefined' ? self : this);

@@ -1,4 +1,4 @@
-// Build helper for the Warehouse Arena Android app (used by .github/workflows/android.yml)
+// Build helper for the Battle Arena: Warehouse Wars Android app (used by .github/workflows/android.yml)
 //   node build.mjs www     -> copy the game into ./www (offline copy + boot screen) and make icon sources
 //   node build.mjs native  -> patch the generated Android project (landscape, full screen, version)
 import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -15,7 +15,7 @@ const BOOT_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>Warehouse Arena</title>
+<title>Battle Arena: Warehouse Wars</title>
 <style>
   html,body{margin:0;height:100%;background:#15171a;color:#e9e6df;font-family:system-ui,sans-serif;overflow:hidden}
   .wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:16px;box-sizing:border-box}
@@ -31,7 +31,7 @@ const BOOT_HTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>WAREHOUSE ARENA</h1>
+  <h1>BATTLE ARENA</h1>\n  <div style="margin-top:-8px;font-size:15px;letter-spacing:4px;opacity:.8">WAREHOUSE WARS</div>
   <div class="spin" id="spin"></div>
   <div id="msg">Connecting to server...</div>
   <div class="row">

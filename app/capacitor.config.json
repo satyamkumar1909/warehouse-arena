@@ -1,6 +1,6 @@
 {
   "appId": "com.onrender.warehouse_arena.twa",
-  "appName": "Warehouse Arena",
+  "appName": "Battle Arena: Warehouse Wars",
   "webDir": "www",
   "server": {
     "androidScheme": "https",

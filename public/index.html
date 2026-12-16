@@ -127,6 +127,7 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 #charPanel .card{width:min(720px,100%);max-height:calc(100vh - 24px);overflow:auto;padding:16px 18px;display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:16px;align-items:start}
 #charPanel h2{font-size:28px;color:#ffc629;grid-column:1/-1}
 #preview{width:100%;aspect-ratio:220/280;border-radius:6px;background:radial-gradient(circle at 50% 40%,#3a3f4a,#1a1c21)}
+.gun{color:#f2c230;letter-spacing:1px;margin-right:6px}
 .swatches{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}
 .sw{width:40px;height:40px;border-radius:50%;border:3px solid transparent;box-shadow:inset 0 0 0 2px rgba(0,0,0,.35)}
 .sw.on{border-color:#fff}
@@ -160,7 +161,7 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
   <div id="popup" class="stencil"></div>
   <div id="dmg"></div>
   <div id="bottom"><div id="hptext">100 HP</div><div id="hpbar"><div id="hpfill"></div></div></div>
-  <div id="ammo" class="stencil">30 <small>/ 30</small></div>
+  <div id="ammo" class="stencil"><small class="gun">M4</small> 30 <small>/ 30</small></div>
   <div id="dead" class="hide"><h2 class="stencil">ELIMINATED</h2><p id="killer"></p><p id="respawn"></p></div>
   <div id="paused" class="hide">Click to play</div>
 </div>
@@ -170,6 +171,7 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 <div id="settings" class="hide"><div class="card">
   <h2 class="stencil">SETTINGS</h2>
   <div id="setBody"></div>
+  <div class="credits" style="margin-top:14px;font-size:11px;line-height:1.5;opacity:.65">Credits: "M4 (Free)" by <a href="https://skfb.ly/oqyPp" target="_blank" rel="noopener" style="color:inherit">Skabl</a>, licensed under <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a> (resized and re-textured for the game). Soldier character and animations from Mixamo.</div>
   <button class="btn y" id="setDone" style="margin-top:16px;position:sticky;bottom:0;box-shadow:0 -10px 16px #22252a">Done</button>
 </div></div>
 
@@ -380,7 +382,7 @@ const flashMat = new THREE.SpriteMaterial({ map: canvasTex(64, 64, (g) => { cons
 
 function makeChar(color, name, showTag, skin) {
   const ch = AnimeChar.build(skin);
-  const flash = new THREE.Sprite(flashMat.clone()); flash.scale.set(0.55, 0.55, 1); flash.position.copy(ch.muzzle); flash.visible = false; ch.body.add(flash);
+  const flash = new THREE.Sprite(flashMat.clone()); flash.scale.set(0.4, 0.4, 1); flash.position.copy(ch.muzzle); flash.visible = false; ch.body.add(flash);
   if (showTag) {
     ch.root.add(nameTag(name, color));
     // Health bar above the name tag, shown once the player has taken damage
@@ -546,7 +548,7 @@ function updateHud() {
   $('hptext').textContent = Math.max(0, me.hp) + ' HP';
   $('hpfill').style.width = Math.max(0, me.hp) + '%';
   $('hpfill').style.background = me.hp > 50 ? '#4fd16b' : me.hp > 25 ? '#f2c230' : '#ff5a4a';
-  $('ammo').innerHTML = me.reloading ? 'RELOADING' : `${me.ammo} <small>/ ${C.MAG}</small>`;
+  $('ammo').innerHTML = '<small class="gun">M4</small> ' + (me.reloading ? 'RELOADING' : `${me.ammo} <small>/ ${C.MAG}</small>`);
   if (lastSnap) {
     const t = lastSnap.tl;
     $('timer').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
@@ -669,7 +671,7 @@ $('online').onclick = () => begin('online');
 $('offline').onclick = () => begin('offline');
 // Load the soldier model before allowing play
 ['online', 'offline', 'openChar'].forEach(id => { $(id).disabled = true; $(id).dataset.t = $(id).textContent; $(id).textContent = 'Loading...'; });
-AnimeChar.load('swat.glb').then(() => {
+AnimeChar.load('swat.glb', 'm4.glb').then(() => {
   ['online', 'offline', 'openChar'].forEach(id => { $(id).disabled = false; $(id).textContent = $(id).dataset.t; });
 }).catch(() => { $('msg').textContent = 'Could not load the character model. Check your connection and reopen the game.'; });
 
@@ -800,6 +802,7 @@ function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch, crouch) {
   }
   const bob = dead ? 0.15 : 0;
   ch.body.position.y += (bob - ch.body.position.y) * Math.min(1, dt * 12);
+  ch.flash.position.copy(ch.muzzle);
   if (ch.flashT > 0) { ch.flashT -= dt; if (ch.flashT <= 0) ch.flash.visible = false; }
 }
 

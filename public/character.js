@@ -23,8 +23,20 @@
   const LOWER = /(Hips|UpLeg|Leg|Foot|ToeBase|Toe_End)\./;
   let base = null, clips = null, readyResolve, readyReject;
   const ready = new Promise((res, rej) => { readyResolve = res; readyReject = rej; });
-  function load(url) {
-    new THREE.GLTFLoader().load(url, g => {
+  let gunMesh = null; // the textured M4 from m4.glb (falls back to the built-in model if it fails to load)
+  function loadGun(url) {
+    return new Promise(res => new THREE.GLTFLoader().load(url, g => {
+      g.scene.traverse(o => {
+        if (!o.isMesh || gunMesh) return;
+        const m = o.material;
+        gunMesh = new THREE.Mesh(o.geometry, new THREE.MeshPhongMaterial({ map: m.map, normalMap: m.normalMap, color: new THREE.Color(0.72, 0.72, 0.72), shininess: 30, specular: new THREE.Color('#2a2a2a') }));
+      });
+      res();
+    }, undefined, () => res()));
+  }
+  function load(url, gunUrl) {
+    const gunReady = gunUrl ? loadGun(gunUrl) : Promise.resolve();
+    new THREE.GLTFLoader().load(url, g => gunReady.then(() => {
       base = g.scene;
       base.rotation.y = Math.PI; // the model faces +z; the game's forward is -z
       clips = {};
@@ -40,33 +52,82 @@
         o.material = new THREE.MeshLambertMaterial({ map: m.map, skinning: true });
       });
       readyResolve();
-    }, undefined, e => readyReject(e));
+    }), undefined, e => readyReject(e));
     return ready;
   }
 
-  // ---------- Rifle (simple low-poly model) ----------
-  // All parts are merged into one mesh with vertex colours, so each rifle costs a single draw call.
+  // ---------- M4 rifle (low-poly, one mesh with vertex colours = one draw call) ----------
+  // Rifle space: barrel along -z, top is +y. The right hand holds the pistol grip near GRIP,
+  // the left hand holds the handguard about 0.38 m further forward.
   let rifleGeo = null;
   const rifleMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   function buildRifleGeo() {
-    const dark = new THREE.Color('#16181b'), light = new THREE.Color('#2c3036');
-    const parts = [
-      [0.07, 0.1, 0.5, 0, 0, -0.1, dark],        // body
-      [0.03, 0.03, 0.32, 0, 0.02, -0.5, light],  // barrel
-      [0.06, 0.12, 0.2, 0, -0.02, 0.24, dark],   // stock
-      [0.05, 0.16, 0.07, 0, -0.12, -0.12, dark], // magazine
-      [0.04, 0.1, 0.05, 0, -0.09, 0.04, dark],   // grip
-      [0.03, 0.05, 0.12, 0, 0.08, -0.06, light]  // sight
-    ];
+    const BLK = new THREE.Color('#141518'), DARK = new THREE.Color('#23262b'), MID = new THREE.Color('#3a3e45'),
+      RAIL = new THREE.Color('#2d3036'), RED = new THREE.Color('#ff3b2f'), GLASS = new THREE.Color('#4a6a73');
+    for (const c of [BLK, DARK, MID, RAIL, RED, GLASS]) c.convertSRGBToLinear();
     const pos = [], nor = [], col = [], idx = [];
-    for (const [w, h, d, x, y, z, c] of parts) {
-      const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z);
+    const tmp = new THREE.Object3D();
+    // add a geometry with an optional transform and a colour
+    function add(g, c, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+      tmp.position.set(x, y, z); tmp.rotation.set(rx, ry, rz); tmp.updateMatrix();
+      g = g.index ? g : g; g.applyMatrix4(tmp.matrix);
       const base = pos.length / 3, P = g.attributes.position.array, N = g.attributes.normal.array;
       for (let i = 0; i < P.length; i++) { pos.push(P[i]); nor.push(N[i]); }
       for (let i = 0; i < P.length / 3; i++) col.push(c.r, c.g, c.b);
-      for (const i of g.index.array) idx.push(base + i);
+      if (g.index) for (const i of g.index.array) idx.push(base + i);
+      else for (let i = 0; i < P.length / 3; i++) idx.push(base + i);
       g.dispose();
     }
+    const box = (w, h, d, c, x, y, z, rx, ry, rz) => add(new THREE.BoxGeometry(w, h, d), c, x, y, z, rx, ry, rz);
+    const cyl = (r1, r2, len, c, x, y, z, seg = 10) => add(new THREE.CylinderGeometry(r1, r2, len, seg), c, x, y, z, Math.PI / 2, 0, 0);
+    // side profile (y,z points) extruded across x
+    const prof = (pts, w, c) => {
+      const sh = new THREE.Shape(); pts.forEach(([z, y], i) => i ? sh.lineTo(z, y) : sh.moveTo(z, y));
+      const g = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false });
+      g.translate(0, 0, -w / 2); g.rotateY(-Math.PI / 2); // shape x -> rifle z, extrude -> rifle x
+      add(g.toNonIndexed ? g : g, c);
+    };
+
+    // Upper receiver + flat-top rail
+    box(0.05, 0.055, 0.30, DARK, 0, 0.028, -0.05);
+    box(0.026, 0.012, 0.42, RAIL, 0, 0.061, -0.12);
+    for (let z = 0.08; z > -0.33; z -= 0.025) box(0.03, 0.006, 0.008, BLK, 0, 0.069, z); // rail teeth
+    box(0.012, 0.016, 0.025, MID, -0.026, 0.035, -0.02);   // ejection port cover (right side)
+    box(0.02, 0.012, 0.03, MID, 0.0, 0.047, 0.105);        // charging handle
+    box(0.012, 0.02, 0.02, MID, 0.028, 0.03, 0.03);        // forward assist
+    // Lower receiver with magwell and trigger guard
+    prof([[0.1, 0.0], [0.1, -0.035], [0.03, -0.035], [-0.05, -0.06], [-0.13, -0.06], [-0.15, -0.035], [-0.17, 0.0]], 0.048, BLK);
+    box(0.008, 0.008, 0.075, BLK, 0, -0.065, -0.005);       // trigger guard
+    box(0.006, 0.022, 0.006, MID, 0, -0.048, 0.005, 0.3);   // trigger
+    // Pistol grip, raked back
+    prof([[0.03, -0.035], [0.075, -0.035], [0.115, -0.15], [0.07, -0.155]], 0.032, BLK);
+    // Curved 30-round magazine
+    prof([[-0.04, -0.055], [-0.105, -0.055], [-0.115, -0.13], [-0.13, -0.21], [-0.075, -0.225], [-0.055, -0.14]], 0.026, DARK);
+    box(0.03, 0.012, 0.072, BLK, 0, -0.222, -0.1, -0.2);   // mag base plate
+    // Buffer tube + adjustable stock
+    cyl(0.015, 0.015, 0.2, DARK, 0, 0.02, 0.2);
+    prof([[0.2, 0.045], [0.33, 0.04], [0.345, 0.03], [0.345, -0.085], [0.32, -0.09], [0.27, -0.02], [0.2, -0.005]], 0.042, BLK);
+    box(0.046, 0.13, 0.012, MID, 0, -0.022, 0.348);        // butt pad
+    // Quad-rail handguard
+    box(0.058, 0.06, 0.26, DARK, 0, 0.012, -0.33);
+    for (const [x, y, w, h] of [[0, 0.046, 0.024, 0.01], [0, -0.022, 0.024, 0.01], [0.033, 0.012, 0.01, 0.024], [-0.033, 0.012, 0.01, 0.024]])
+      box(w, h, 0.24, RAIL, x, y, -0.33);
+    box(0.06, 0.064, 0.014, BLK, 0, 0.012, -0.205);        // handguard cap
+    // Barrel, gas block, front sight, flash hider
+    cyl(0.011, 0.011, 0.2, BLK, 0, 0.012, -0.56);
+    box(0.03, 0.03, 0.03, DARK, 0, 0.012, -0.475);
+    box(0.008, 0.045, 0.012, BLK, 0, 0.055, -0.455);       // folding front sight
+    cyl(0.017, 0.015, 0.07, BLK, 0, 0.012, -0.675, 8);
+    // Red dot sight
+    box(0.028, 0.012, 0.05, BLK, 0, 0.074, -0.02);
+    box(0.036, 0.044, 0.012, BLK, 0, 0.1, -0.045);
+    box(0.036, 0.044, 0.012, BLK, 0, 0.1, 0.005);
+    box(0.036, 0.008, 0.062, BLK, 0, 0.126, -0.02);
+    box(0.026, 0.03, 0.004, GLASS, 0, 0.1, -0.044);
+    box(0.006, 0.006, 0.003, RED, 0, 0.1, -0.05);
+    // Rear sight
+    box(0.02, 0.022, 0.02, BLK, 0, 0.078, 0.07);
+
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -75,15 +136,21 @@
     return geo;
   }
   function makeRifle() {
+    if (gunMesh) {
+      // M4 model: "M4 (Free)" by Skabl on Sketchfab, CC BY 4.0 (https://skfb.ly/oqyPp)
+      const m = new THREE.Mesh(gunMesh.geometry, gunMesh.material); m.castShadow = true; m.name = 'M4';
+      return m;
+    }
     if (!rifleGeo) rifleGeo = buildRifleGeo();
-    const m = new THREE.Mesh(rifleGeo, rifleMat); m.castShadow = true;
+    const m = new THREE.Mesh(rifleGeo, rifleMat); m.castShadow = true; m.name = 'M4';
     return m;
   }
 
   const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qp = new THREE.Quaternion();
   const UP = new THREE.Vector3(0, 1, 0);
-  const GRIP = new THREE.Vector3(0, -0.1, 0.05);    // where the right hand holds the rifle (rifle space)
-  const TIP = new THREE.Vector3(0, 0.02, -0.66);    // end of the barrel (rifle space)
+  const GRIP = new THREE.Vector3(0, -0.12, 0.085);   // where the right hand holds the rifle (rifle space)
+  const TIP = new THREE.Vector3(0, 0.012, -0.71);    // end of the barrel (rifle space)
+  const GRIP_M4 = new THREE.Vector3(0, -0.065, 0.16), TIP_M4 = new THREE.Vector3(0, 0.035, -0.43); // same points on the textured M4
   // Rotate a bone by `q` given in world space
   function worldRotate(bone, q) {
     bone.getWorldQuaternion(_qa); _qa.premultiply(q);
@@ -105,6 +172,7 @@
     const B = { rh: bone('RightHand'), lh: bone('LeftHand'), sp: [bone('Spine'), bone('Spine1'), bone('Spine2')] };
 
     const rifle = makeRifle();
+    const grip = gunMesh ? GRIP_M4 : GRIP, tip = gunMesh ? TIP_M4 : TIP;
     body.add(rifle);
     const muzzle = new THREE.Vector3(0.13, 1.35, -0.98);
 
@@ -169,10 +237,10 @@
       _r.crossVectors(_u, _f).normalize();
       _m.makeBasis(_r.negate(), _u, _f.clone().negate()); // rifle looks down its -z axis
       rifle.quaternion.setFromRotationMatrix(_m);
-      rifle.position.copy(_v1).sub(GRIP.clone().applyQuaternion(rifle.quaternion));
+      rifle.position.copy(_v1).sub(grip.clone().applyQuaternion(rifle.quaternion));
       rifle.visible = true;
       rifle.updateMatrix();
-      muzzle.copy(TIP).applyMatrix4(rifle.matrix);
+      muzzle.copy(tip).applyMatrix4(rifle.matrix);
     }
 
     return { root: rootG, body, legs: [], update, muzzle };

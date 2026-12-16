@@ -34,7 +34,8 @@ const server = http.createServer((req, res) => {
 });
 
 // ---------- Match ----------
-const world = new A.World();
+// Bot difficulty for online matches: easy, normal or hard (set BOT_DIFFICULTY on Render to change)
+const world = new A.World({ difficulty: process.env.BOT_DIFFICULTY || 'normal' });
 const clients = new Map(); // ws -> player id
 let nextId = 1;
 

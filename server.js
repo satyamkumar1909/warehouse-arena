@@ -71,7 +71,7 @@ wss.on('connection', ws => {
     }
     if (!id) return;
     if (m.t === 'st') world.setState(id, m);
-    else if (m.t === 'shoot' && Array.isArray(m.o) && Array.isArray(m.d)) world.shoot(id, m.o.slice(0, 3).map(Number), m.d.slice(0, 3).map(Number));
+    else if (m.t === 'shoot' && Array.isArray(m.o) && Array.isArray(m.d)) world.shoot(id, m.o.slice(0, 3).map(Number), m.d.slice(0, 3).map(Number), m.tid ? { tid: String(m.tid).slice(0, 12), zone: String(m.zone || 'body') } : null);
     else if (m.t === 'reload') world.reload(id);
   });
   ws.on('close', () => {

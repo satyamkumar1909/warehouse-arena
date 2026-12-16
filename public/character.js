@@ -83,7 +83,8 @@
     });
 
     const bone = n => model.getObjectByName('mixamorig' + n);
-    const B = { ra: bone('RightArm'), rf: bone('RightForeArm'), rh: bone('RightHand'), la: bone('LeftArm'), lf: bone('LeftForeArm'), lh: bone('LeftHand') };
+    const B = { ra: bone('RightArm'), rf: bone('RightForeArm'), rh: bone('RightHand'), la: bone('LeftArm'), lf: bone('LeftForeArm'), lh: bone('LeftHand'),
+      rul: bone('RightUpLeg'), rl: bone('RightLeg'), rft: bone('RightFoot'), lul: bone('LeftUpLeg'), ll: bone('LeftLeg'), lft: bone('LeftFoot') };
 
     const rifle = makeRifle();
     body.add(rifle);
@@ -94,20 +95,32 @@
     mixer.update(Math.random() * 2);
 
     const sx = sideSign, pivot = new THREE.Vector3(0, 1.4, 0);
+    let crouchAmt = 0, yOff = 0;
     const rot = (x, y, z, pitch) => { // tilt a body-space point up/down around the shoulders
       const dy = y - pivot.y, dz = z - pivot.z, c = Math.cos(pitch), sn = Math.sin(pitch);
-      return new THREE.Vector3(x, pivot.y + dy * c - dz * sn, pivot.z + dy * sn + dz * c);
+      return new THREE.Vector3(x, pivot.y + dy * c - dz * sn + yOff, pivot.z + dy * sn + dz * c);
     };
     const toWorld = v => body.localToWorld(v);
 
-    function update(dt, mv, pitch, dead) {
+    function update(dt, mv, pitch, dead, crouch) {
       // Blend Idle / Walk / Run by movement speed
       const tgt = dead || mv <= 0.05 ? 'Idle' : mv > 0.6 ? 'Run' : 'Walk';
       const k = Math.min(1, dt * 8);
       for (const n in act) { w[n] += ((n === tgt ? 1 : 0) - w[n]) * k; act[n].setEffectiveWeight(w[n]); }
       act.Run.timeScale = 0.85 + mv * 0.3;
       mixer.update(dt);
+      // Crouch: lower the whole body, then bend the legs into a kneel
+      crouchAmt += ((crouch && !dead ? 1 : 0) - crouchAmt) * Math.min(1, dt * 10);
+      yOff = -0.45 * crouchAmt;
+      model.position.y = yOff;
       model.updateMatrixWorld(true);
+      if (crouchAmt > 0.5 && !dead) {
+        const lx = -sx * 0.12, rx = sx * 0.14;
+        pointBone(B.lul, B.ll, toWorld(new THREE.Vector3(lx, 0.52, -0.38)));   // left knee up
+        pointBone(B.ll, B.lft, toWorld(new THREE.Vector3(lx, 0.08, -0.32)));   // left foot flat
+        pointBone(B.rul, B.rl, toWorld(new THREE.Vector3(rx, 0.1, 0.02)));     // right knee on the ground
+        pointBone(B.rl, B.rft, toWorld(new THREE.Vector3(rx, 0.12, 0.42)));    // right foot behind
+      }
       rifle.visible = !dead;
       if (dead) return;
 

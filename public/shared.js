@@ -8,6 +8,7 @@
     HALF: 32,            // arena is 64m x 64m
     R: 0.42,             // player radius
     EYE: 1.6,            // eye height
+    EYE_CROUCH: 1.15,    // eye height when crouching
     SPEED: 6.2,          // walk speed m/s
     JUMP: 7,             // jump velocity
     GRAV: 20,
@@ -111,7 +112,7 @@
     p.x = Math.max(-lim, Math.min(lim, p.x)); p.z = Math.max(-lim, Math.min(lim, p.z));
   }
 
-  // Move a character. inp = {f, s, jump, yaw}
+  // Move a character. inp = {f, s, jump, yaw, speed (multiplier: sprint >1, crouch/scope <1)}
   function move(p, inp, dt) {
     p.yaw = inp.yaw;
     const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
@@ -120,8 +121,9 @@
     if (len > 1) { vx /= len; vz /= len; }
     const sub = Math.max(1, Math.ceil(dt / 0.02)), h = dt / sub;
     for (let i = 0; i < sub; i++) {
-      p.x += vx * C.SPEED * h; pushOut(p);
-      p.z += vz * C.SPEED * h; pushOut(p);
+      const sp = C.SPEED * (inp.speed || 1);
+      p.x += vx * sp * h; pushOut(p);
+      p.z += vz * sp * h; pushOut(p);
     }
     const g = groundAt(p.x, p.z, p.y);
     const onGround = p.y <= g + 0.001;
@@ -129,7 +131,7 @@
     p.vy -= C.GRAV * dt;
     p.y += p.vy * dt;
     if (p.y <= g) { p.y = g; p.vy = 0; }
-    p.mv = Math.min(1, Math.hypot(vx, vz));
+    p.mv = Math.min(1, Math.hypot(vx, vz)) * ((inp.speed || 1) > 1.1 ? 1.3 : 1);
   }
 
   // ---------- Rays ----------
@@ -168,7 +170,9 @@
     for (const id in players) {
       const p = players[id];
       if (id === excludeId || p.dead) continue;
-      const zones = [['head', [p.x, p.y + 1.62, p.z], 0.25], ['body', [p.x, p.y + 1.15, p.z], 0.42], ['legs', [p.x, p.y + 0.5, p.z], 0.36]];
+      const zones = p.crouch
+        ? [['head', [p.x, p.y + 1.17, p.z], 0.25], ['body', [p.x, p.y + 0.78, p.z], 0.42], ['legs', [p.x, p.y + 0.3, p.z], 0.33]]
+        : [['head', [p.x, p.y + 1.62, p.z], 0.25], ['body', [p.x, p.y + 1.15, p.z], 0.42], ['legs', [p.x, p.y + 0.5, p.z], 0.36]];
       for (const [zone, c, r] of zones) {
         const t = raySphere(o, d, c, r);
         if (t < maxT && (!best || t < best.t)) best = { t, id, zone };
@@ -249,7 +253,7 @@
       }
       p.x = best[0]; p.z = best[1]; p.y = groundAt(p.x, p.z, 10); p.vy = 0;
       p.yaw = Math.atan2(p.x, p.z); // face the centre
-      p.pitch = 0; p.hp = C.HP; p.dead = false; p.ammo = C.MAG; p.reloadUntil = 0;
+      p.pitch = 0; p.crouch = false; p.hp = C.HP; p.dead = false; p.ammo = C.MAG; p.reloadUntil = 0;
       p.ai = null;
       this.events.push({ t: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
     }
@@ -263,7 +267,7 @@
       // Ignore teleport-like jumps (basic anti-cheat)
       if (Math.hypot(nx - p.x, nz - p.z) > 4) return;
       p.x = nx; p.z = nz; p.y = Math.max(0, Math.min(8, +s.y || 0));
-      p.yaw = +s.yaw || 0; p.pitch = Math.max(-1.4, Math.min(1.4, +s.pitch || 0)); p.mv = +s.mv || 0;
+      p.yaw = +s.yaw || 0; p.pitch = Math.max(-1.4, Math.min(1.4, +s.pitch || 0)); p.mv = Math.min(1.3, +s.mv || 0); p.crouch = !!s.cr;
     }
 
     reload(id) {
@@ -281,7 +285,7 @@
       p.lastShot = this.now;
       p.ammo--;
       if (p.ammo <= 0) this.reload(id);
-      const eye = [p.x, p.y + C.EYE, p.z];
+      const eye = [p.x, p.y + (p.crouch ? C.EYE_CROUCH : C.EYE), p.z];
       if (!Array.isArray(o) || Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) > 2) o = eye;
       d = norm(d);
       const tw = rayWorld(o, d, C.RANGE);
@@ -344,7 +348,7 @@
     }
 
     canSee(a, b) {
-      const o = [a.x, a.y + C.EYE, a.z], t = [b.x, b.y + 1.2, b.z];
+      const o = [a.x, a.y + (a.crouch ? C.EYE_CROUCH : C.EYE), a.z], t = [b.x, b.y + (b.crouch ? 0.8 : 1.2), b.z];
       const d = [t[0] - o[0], t[1] - o[1], t[2] - o[2]], dist = Math.hypot(d[0], d[1], d[2]);
       return rayWorld(o, norm(d), dist) >= dist - 0.3;
     }
@@ -377,18 +381,22 @@
         const wantPitch = Math.atan2((tgt.y + 1.2) - (p.y + C.EYE), dist);
         p.pitch += (wantPitch - p.pitch) * Math.min(1, dt * 6);
         if (now >= ai.strafeT) { ai.strafe = Math.random() < 0.5 ? -1 : 1; ai.strafeT = now + 600 + Math.random() * 900; }
+        if (now >= (ai.crT || 0)) { ai.crouch = dist > 10 && Math.random() < 0.25; ai.crT = now + 1500 + Math.random() * 2500; }
+        p.crouch = ai.crouch;
+        inp.speed = p.crouch ? 0.5 : 1;
         inp.s = ai.strafe * 0.8;
         inp.f = dist > 16 ? 1 : dist < 6 ? -0.6 : 0;
         if (Math.random() < 0.004) inp.jump = true;
         if (now >= ai.react && Math.abs(diff) < 0.15 && now - p.lastShot > C.FIRE_MS * this.diff.fireMult) {
           const spread = this.diff.spread + (dist > 20 ? 0.04 : 0) + (p.mv > 0.5 ? 0.03 : 0);
-          const o = [p.x, p.y + C.EYE, p.z];
-          const aimAt = [tgt.x, tgt.y + 1.1, tgt.z];
+          const o = [p.x, p.y + (p.crouch ? C.EYE_CROUCH : C.EYE), p.z];
+          const aimAt = [tgt.x, tgt.y + (tgt.crouch ? 0.8 : 1.1), tgt.z];
           const d = norm([aimAt[0] - o[0] + (Math.random() - 0.5) * spread * dist, aimAt[1] - o[1] + (Math.random() - 0.5) * spread * dist, aimAt[2] - o[2] + (Math.random() - 0.5) * spread * dist]);
           this.shoot(p.id, o, d);
         }
       } else {
         // Patrol between waypoints
+        p.crouch = false;
         if (!ai.wp || Math.hypot(ai.wp[0] - p.x, ai.wp[1] - p.z) < 1.5) ai.wp = WAYPOINTS[Math.floor(Math.random() * WAYPOINTS.length)];
         const want = Math.atan2(-(ai.wp[0] - p.x), -(ai.wp[1] - p.z));
         inp.yaw = p.yaw + Math.max(-5 * dt, Math.min(5 * dt, angDiff(want, p.yaw)));
@@ -409,7 +417,7 @@
       for (const id in this.players) {
         const p = this.players[id];
         ps.push([p.id, p.name, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(3), +p.pitch.toFixed(3),
-          p.hp, p.kills, p.deaths, p.dead ? 1 : 0, p.bot ? 1 : 0, p.color, p.ammo, p.reloadUntil ? 1 : 0, +(p.mv || 0).toFixed(2), p.skin]);
+          p.hp, p.kills, p.deaths, p.dead ? 1 : 0, p.bot ? 1 : 0, p.color, p.ammo, p.reloadUntil ? 1 : 0, +(p.mv || 0).toFixed(2), p.skin, p.crouch ? 1 : 0]);
       }
       return { t: 'snap', p: ps, ph: this.phase, tl: Math.max(0, Math.round(((this.phase === 'end' ? this.resetAt : this.matchEnd) - this.now) / 1000)) };
     }

@@ -87,12 +87,22 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 #tFire{width:84px;height:84px;right:max(26px,env(safe-area-inset-right));bottom:max(90px,calc(env(safe-area-inset-bottom) + 80px));background:rgba(255,80,60,.35);font-size:17px}
 #tFire2{width:62px;height:62px;left:max(20px,env(safe-area-inset-left));top:42%;background:rgba(255,80,60,.3)}
 #tJump{width:60px;height:60px;right:max(124px,calc(env(safe-area-inset-right) + 114px));bottom:max(40px,calc(env(safe-area-inset-bottom) + 30px))}
+#tScope{width:60px;height:60px;right:max(38px,calc(env(safe-area-inset-right) + 28px));bottom:max(190px,calc(env(safe-area-inset-bottom) + 180px));font-size:13px}
+#tCrouch{width:60px;height:60px;right:max(204px,calc(env(safe-area-inset-right) + 194px));bottom:max(30px,calc(env(safe-area-inset-bottom) + 20px));font-size:12px}
+.tbtn.on{background:rgba(255,198,41,.55);border-color:#ffc629;color:#15171a}
+#adsOverlay{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,transparent 0 38%,rgba(0,0,0,.55) 62%);opacity:0;transition:opacity .15s}
+#adsOverlay.on{opacity:1}
+#cross.ads{width:10px;height:10px}
+#cross.ads:before,#cross.ads:after{display:none}
+#cross.ads{border-radius:50%;background:#ff3b3b;box-shadow:0 0 0 2px rgba(0,0,0,.5)}
+#sprintTag{position:absolute;left:50%;bottom:max(70px,calc(env(safe-area-inset-bottom) + 60px));transform:translateX(-50%);font-size:15px;color:#ffc629;text-shadow:0 1px 3px #000;opacity:0}
+#sprintTag.on{opacity:1}
 #tReload{width:52px;height:52px;right:max(130px,calc(env(safe-area-inset-right) + 120px));bottom:max(118px,calc(env(safe-area-inset-bottom) + 108px))}
 #tScore{width:52px;height:52px;right:max(14px,env(safe-area-inset-right));top:max(70px,calc(env(safe-area-inset-top) + 60px));border-radius:8px;font-size:12px}
 #joyBase{position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.35);transform:translate(-50%,-50%);pointer-events:none}
 #joyKnob{position:absolute;width:54px;height:54px;border-radius:50%;background:rgba(255,198,41,.65);transform:translate(-50%,-50%);pointer-events:none}
 .touchdev #feed{right:max(80px,calc(env(safe-area-inset-right) + 74px))}
-.touchdev #ammo{bottom:max(186px,calc(env(safe-area-inset-bottom) + 176px));font-size:26px}
+.touchdev #ammo{bottom:max(258px,calc(env(safe-area-inset-bottom) + 248px));font-size:26px}
 /* Settings */
 #gear{position:fixed;z-index:8;top:max(58px,calc(env(safe-area-inset-top) + 48px));left:max(10px,env(safe-area-inset-left));min-width:44px;height:44px;padding:0 12px;border-radius:6px;background:rgba(0,0,0,.55);color:#ffc629;font:700 15px Rajdhani,sans-serif}
 #fps{position:fixed;z-index:8;top:max(10px,env(safe-area-inset-top));right:max(80px,calc(env(safe-area-inset-right) + 70px));background:rgba(0,0,0,.5);padding:3px 8px;border-radius:4px;font-size:14px;color:#9fe59f;pointer-events:none}
@@ -138,12 +148,12 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
     <button class="btn g" id="openChar">Character</button>
     <button class="btn g" id="openSettings">Settings</button>
     <div id="msg"></div>
-    <div class="keys" id="keys">PC: WASD move, mouse aim, click shoot, Space jump, R reload, Tab scoreboard.<br>Phone: left thumb moves, right thumb aims, Fire button shoots (drag it to aim while firing).</div>
+    <div class="keys" id="keys">PC: WASD move, mouse aim, left click shoot, right click scope, Shift sprint, C crouch, Space jump, R reload, Tab scoreboard.<br>Phone: left thumb moves (push to the top to sprint), right thumb aims, FIRE shoots, SCOPE zooms, CROUCH kneels.</div>
   </div>
 </div>
 
 <div id="hud" class="hide">
-  <div id="cross"></div><div id="hitm"></div>
+  <div id="adsOverlay"></div><div id="cross"></div><div id="sprintTag" class="stencil">SPRINT</div><div id="hitm"></div>
   <div id="top"><div id="timer" class="stencil">6:00</div><div id="leader"></div></div>
   <div id="mine">Kills <b id="myk">0</b> &nbsp; Deaths <span id="myd">0</span></div>
   <div id="feed"></div>
@@ -182,6 +192,8 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
   <div class="tbtn" id="tFire2">FIRE</div>
   <div class="tbtn" id="tJump">JUMP</div>
   <div class="tbtn" id="tReload">R</div>
+  <div class="tbtn" id="tScope">SCOPE</div>
+  <div class="tbtn" id="tCrouch">CROUCH</div>
   <div class="tbtn" id="tScore">SCORE</div>
 </div>
 
@@ -409,7 +421,7 @@ class WsNet {
 
 // ---------- Game state ----------
 let net = null, myId = null, playing = false, mode = '';
-const me = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, mv: 0, hp: 100, dead: false, kills: 0, deaths: 0, ammo: C.MAG, reloading: false };
+const me = { crouch: false, ads: false, sprint: false, x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, mv: 0, hp: 100, dead: false, kills: 0, deaths: 0, ammo: C.MAG, reloading: false };
 const others = {}; // id -> {d: data, ch: character, rx, ry, rz, ryaw}
 let myChar = null, lastSnap = null, lastShotT = 0, sendT = 0, recoil = 0, killerName = '', respawnAt = 0;
 const names = {};
@@ -420,7 +432,7 @@ const handlers = {
     lastSnap = s;
     const seen = {};
     for (const a of s.p) {
-      const [id, name, x, y, z, yaw, pitch, hp, kills, deaths, dead, bot, color, ammo, rel, mv, skin] = a;
+      const [id, name, x, y, z, yaw, pitch, hp, kills, deaths, dead, bot, color, ammo, rel, mv, skin, crouch] = a;
       seen[id] = 1; names[id] = name;
       if (id === myId) {
         if (rel && !me.reloading) FX.reloadSound();
@@ -432,7 +444,7 @@ const handlers = {
       }
       let o = others[id];
       if (!o) { o = others[id] = { ch: makeChar(color, name, true, skin), rx: x, ry: y, rz: z, ryaw: yaw }; }
-      o.d = { name, x, y, z, yaw, pitch, hp, kills, deaths, dead: !!dead, bot, color, mv };
+      o.d = { name, x, y, z, yaw, pitch, hp, kills, deaths, dead: !!dead, bot, color, mv, crouch: !!crouch };
       setHpBar(o.ch, hp, !!dead);
     }
     for (const id in others) if (!seen[id]) { disposeChar(others[id].ch); delete others[id]; }
@@ -454,7 +466,7 @@ const handlers = {
         if (e.v === myId) { killerName = names[e.k] || 'someone'; respawnAt = performance.now() + C.RESPAWN_MS; }
         if (e.k === myId) { popup(e.head ? 'HEADSHOT KILL' : '+1 KILL'); FX.killConfirm(); }
       } else if (e.t === 'spawn') {
-        if (e.id === myId) { Object.assign(me, { x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: 0, vy: 0, dead: false }); }
+        if (e.id === myId) { Object.assign(me, { x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: 0, vy: 0, dead: false, crouch: false, ads: false }); }
         else if (others[e.id]) { Object.assign(others[e.id], { rx: e.x, ry: e.y, rz: e.z, ryaw: e.yaw }); if (others[e.id].d) { others[e.id].d.dead = false; others[e.id].d.x = e.x; others[e.id].d.z = e.z; } }
       } else if (e.t === 'end') {
         popup((names[e.winner] || 'Someone') + ' wins!');
@@ -526,6 +538,7 @@ addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code === 'Space') { jumpReq = true; e.preventDefault(); }
   if (e.code === 'KeyR') net.reload();
+  if (e.code === 'KeyC') toggleCrouch();
   if (e.code === 'Tab') { e.preventDefault(); boardHeld = true; showBoard(false); }
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Tab') { boardHeld = false; if (!lastSnap || lastSnap.ph !== 'end') $('board').classList.add('hide'); } });
@@ -536,11 +549,13 @@ cv.addEventListener('mousedown', e => {
   audio();
   if (document.pointerLockElement !== cv) { try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) {} return; }
   if (e.button === 0) firing = true;
+  if (e.button === 2) setAds(true);
 });
-addEventListener('mouseup', e => { if (e.button === 0) firing = false; });
+addEventListener('mouseup', e => { if (e.button === 0) firing = false; if (e.button === 2) setAds(false); });
+addEventListener('contextmenu', e => { if (playing) e.preventDefault(); });
 addEventListener('mousemove', e => {
   if (!playing || document.pointerLockElement !== cv) return;
-  const ms = SENS * S.mouseSens; me.yaw -= e.movementX * ms; me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch - e.movementY * ms * (S.invertY ? -1 : 1)));
+  const ms = SENS * S.mouseSens * aimScale(); me.yaw -= e.movementX * ms; me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch - e.movementY * ms * (S.invertY ? -1 : 1)));
 });
 document.addEventListener('pointerlockchange', () => { if (playing && !isTouch) $('paused').classList.toggle('hide', document.pointerLockElement === cv); });
 
@@ -551,7 +566,9 @@ tz.addEventListener('pointerdown', e => {
   e.preventDefault(); audio();
   const x = e.clientX, y = e.clientY;
   if (inBtn('tScore', x, y)) { boardHeld = !boardHeld; if (boardHeld) showBoard(false); else $('board').classList.add('hide'); return; }
-  if (inBtn('tJump', x, y)) { jumpReq = true; return; }
+  if (inBtn('tJump', x, y)) { jumpReq = true; if (me.crouch) toggleCrouch(); return; }
+  if (inBtn('tScope', x, y)) { setAds(!me.ads); return; }
+  if (inBtn('tCrouch', x, y)) { toggleCrouch(); return; }
   if (inBtn('tReload', x, y)) { net.reload(); return; }
   if (inBtn('tFire', x, y) || inBtn('tFire2', x, y)) { firing = true; look[e.pointerId] = { x, y, fire: true }; return; }
   if (x < innerWidth * 0.42 && joy.id === null) {
@@ -566,6 +583,8 @@ tz.addEventListener('pointermove', e => {
   e.preventDefault();
   if (e.pointerId === joy.id) {
     let dx = e.clientX - joy.ox, dy = e.clientY - joy.oy; const l = Math.hypot(dx, dy), m = 55;
+    joy.sprint = l > 85 && -dy / l > 0.75;
+    $('joyKnob').style.background = joy.sprint ? 'rgba(255,140,30,.85)' : '';
     if (l > m) { dx *= m / l; dy *= m / l; }
     joy.x = dx / m; joy.y = dy / m;
     Object.assign($('joyKnob').style, { left: joy.ox + dx + 'px', top: joy.oy + dy + 'px' });
@@ -573,15 +592,20 @@ tz.addEventListener('pointermove', e => {
   }
   const L = look[e.pointerId];
   if (L) {
-    const ts = TSENS * S.touchSens; me.yaw -= (e.clientX - L.x) * ts; me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch - (e.clientY - L.y) * ts * (S.invertY ? -1 : 1)));
+    const ts = TSENS * S.touchSens * aimScale(); me.yaw -= (e.clientX - L.x) * ts; me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch - (e.clientY - L.y) * ts * (S.invertY ? -1 : 1)));
     L.x = e.clientX; L.y = e.clientY;
   }
 });
 function endTouch(e) {
-  if (e.pointerId === joy.id) { joy.id = null; joy.x = joy.y = 0; $('joyBase').classList.add('hide'); $('joyKnob').classList.add('hide'); }
+  if (e.pointerId === joy.id) { joy.id = null; joy.x = joy.y = 0; joy.sprint = false; $('joyKnob').style.background = ''; $('joyBase').classList.add('hide'); $('joyKnob').classList.add('hide'); }
   if (look[e.pointerId]) { if (look[e.pointerId].fire) firing = Object.values(look).some(l => l.fire && l !== look[e.pointerId]); delete look[e.pointerId]; }
 }
 tz.addEventListener('pointerup', endTouch); tz.addEventListener('pointercancel', endTouch);
+
+// ---------- Scope / crouch ----------
+function setAds(on) { me.ads = !!on && !me.dead; if (me.ads) me.sprint = false; $('tScope').classList.toggle('on', me.ads); }
+function toggleCrouch() { me.crouch = !me.crouch && !me.dead; $('tCrouch').classList.toggle('on', me.crouch); }
+const aimScale = () => (me.ads ? 0.45 : 1); // slower aim while zoomed
 
 // ---------- Start / stop ----------
 function begin(m) {
@@ -629,7 +653,7 @@ let lastT = performance.now();
 
 function visibleEnemies() {
   const ps = {};
-  for (const id in others) { const o = others[id]; if (o.d && !o.d.dead) ps[id] = { x: o.rx, y: o.ry, z: o.rz, dead: false }; }
+  for (const id in others) { const o = others[id]; if (o.d && !o.d.dead) ps[id] = { x: o.rx, y: o.ry, z: o.rz, dead: false, crouch: o.d.crouch }; }
   return ps;
 }
 // What is under the crosshair: { co, cd, t, hp } (camera ray)
@@ -645,14 +669,14 @@ function aimAndShoot(now) {
   if (now - lastShotT < C.FIRE_MS) return;
   lastShotT = now;
   const ct = crosshairTarget();
-  const eye = [me.x, me.y + C.EYE, me.z];
+  const eye = [me.x, me.y + (me.crouch ? C.EYE_CROUCH : C.EYE), me.z];
   let target = [ct.co[0] + ct.cd[0] * ct.t, ct.co[1] + ct.cd[1] * ct.t, ct.co[2] + ct.cd[2] * ct.t];
   let claim = ct.hp ? { tid: ct.hp.id, zone: ct.hp.zone } : null;
   // Aim assist: an enemy close to the crosshair (within ~4 degrees) and in sight
   if (!claim && S.aimAssist) {
     let best = null, bestA = 0.07;
     for (const id in ct.ps) {
-      const q = ct.ps[id], c = [q.x, q.y + 1.15, q.z];
+      const q = ct.ps[id], c = [q.x, q.y + (q.crouch ? 0.78 : 1.15), q.z];
       const v = [c[0] - ct.co[0], c[1] - ct.co[1], c[2] - ct.co[2]], dist = Math.hypot(v[0], v[1], v[2]);
       const ang = Math.acos(Math.max(-1, Math.min(1, (v[0] * ct.cd[0] + v[1] * ct.cd[1] + v[2] * ct.cd[2]) / dist)));
       if (ang < bestA && dist < 60) {
@@ -663,7 +687,7 @@ function aimAndShoot(now) {
     if (best) { target = best.c; claim = { tid: best.id, zone: 'body' }; }
   }
   let d = A.norm([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]);
-  const spread = 0.006 + me.mv * 0.012 + (me.vy !== 0 ? 0.02 : 0);
+  const spread = (0.006 + me.mv * 0.012 + (me.vy !== 0 ? 0.02 : 0)) * (me.ads ? 0.35 : 1) * (me.crouch ? 0.6 : 1);
   d = A.norm([d[0] + (Math.random() - .5) * spread, d[1] + (Math.random() - .5) * spread, d[2] + (Math.random() - .5) * spread]);
   net.shoot(eye, d, claim);
   // local effects
@@ -676,26 +700,31 @@ function aimAndShoot(now) {
     const cy = Math.cos(me.yaw), sy = Math.sin(me.yaw);
     FX.ejectShell([mz[0] + sy * 0.55 + cy * 0.08, mz[1] - 0.05, mz[2] + cy * 0.55 - sy * 0.08], [cy, 0, -sy]);
   }
-  recoil += 0.006;
+  recoil += me.ads ? 0.003 : 0.006;
 }
 
+let camH = 1.55, adsT = 0;
 function updateCamera(dt) {
-  const pivot = new THREE.Vector3(me.x, me.y + 1.55, me.z);
+  camH += ((me.crouch ? 1.1 : 1.55) - camH) * Math.min(1, dt * 10);
+  adsT += ((me.ads ? 1 : 0) - adsT) * Math.min(1, dt * 14);
+  const fov = S.fov + (S.fov * 0.5 - S.fov) * adsT; // scope = 2x zoom
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  const pivot = new THREE.Vector3(me.x, me.y + camH, me.z);
   fwd.set(-Math.sin(me.yaw) * Math.cos(me.pitch), Math.sin(me.pitch), -Math.cos(me.yaw) * Math.cos(me.pitch));
   right.set(Math.cos(me.yaw), 0, -Math.sin(me.yaw));
-  const shoulder = pivot.clone().addScaledVector(right, 0.95).add(new THREE.Vector3(0, 0.25, 0));
+  const shoulder = pivot.clone().addScaledVector(right, 0.95 - 0.35 * adsT).add(new THREE.Vector3(0, 0.25, 0));
   const back = fwd.clone().multiplyScalar(-1);
-  let dist = 3.4;
+  let dist = 3.4 - 2.0 * adsT;
   const tw = A.rayWorld([shoulder.x, shoulder.y, shoulder.z], [back.x, back.y, back.z], dist + 0.3);
   dist = Math.max(0.4, Math.min(dist, tw - 0.25));
   camera.position.copy(shoulder).addScaledVector(back, dist);
-  if (myChar) myChar.root.visible = dist > 1.3; // hide own body when the camera is pushed against a wall
+  if (myChar) myChar.root.visible = dist > 1.2; // hide own body when the camera is pushed against a wall
   if (camera.position.y < 0.3) camera.position.y = 0.3;
   camera.lookAt(camera.position.clone().add(fwd));
   const sh = FX.shakeOffset(); camera.rotation.x += sh[0]; camera.rotation.y += sh[1];
 }
 
-function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch) {
+function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch, crouch) {
   ch.root.position.set(x, y, z); ch.root.rotation.y = yaw;
   const prevStep = Math.floor(ch.phase / Math.PI);
   ch.phase += dt * 10 * mv;
@@ -705,7 +734,7 @@ function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch) {
   if (ch.legs.length) { ch.legs[0].rotation.x = sw; ch.legs[1].rotation.x = -sw; }
   const tz = dead ? 1.5 : 0;
   ch.body.rotation.z += (tz - ch.body.rotation.z) * Math.min(1, dt * 8);
-  if (ch.update) ch.update(dt, mv, pitch, dead);
+  if (ch.update) ch.update(dt, mv, pitch, dead, crouch);
   const bob = dead ? 0.15 : 0;
   ch.body.position.y += (bob - ch.body.position.y) * Math.min(1, dt * 12);
   if (ch.flashT > 0) { ch.flashT -= dt; if (ch.flashT <= 0) ch.flash.visible = false; }
@@ -725,13 +754,19 @@ function frame(now) {
       if (keys.has('KeyD') || keys.has('ArrowRight')) s += 1;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) s -= 1;
       if (joy.id !== null) { f = -joy.y; s = joy.x; }
-      A.move(me, { f, s, jump: jumpReq, yaw: me.yaw }, dt);
+      // Sprint: Shift on PC, or push the joystick up past its ring. Not while scoped, crouched or firing.
+      me.sprint = f > 0.5 && (keys.has('ShiftLeft') || keys.has('ShiftRight') || joy.sprint) && !me.ads && !firing;
+      if (me.sprint && me.crouch) toggleCrouch();
+      const speed = me.sprint ? 1.45 : me.crouch ? 0.5 : me.ads ? 0.55 : 1;
+      A.move(me, { f, s, jump: jumpReq && !me.crouch, yaw: me.yaw, speed }, dt);
       if (firing) aimAndShoot(now);
     } else { me.mv = 0; }
     jumpReq = false;
     if (recoil > 0) { const r = Math.min(recoil, dt * 0.25); me.pitch = Math.min(1.1, me.pitch + r * 0.6); recoil -= r; }
     sendT += dt;
-    if (mode !== 'online' || sendT >= 0.05) { sendT = 0; if (!me.dead) net.state({ x: +me.x.toFixed(3), y: +me.y.toFixed(3), z: +me.z.toFixed(3), yaw: +me.yaw.toFixed(4), pitch: +me.pitch.toFixed(4), mv: +me.mv.toFixed(2) }); }
+    if (mode !== 'online' || sendT >= 0.05) { sendT = 0; if (!me.dead) net.state({ x: +me.x.toFixed(3), y: +me.y.toFixed(3), z: +me.z.toFixed(3), yaw: +me.yaw.toFixed(4), pitch: +me.pitch.toFixed(4), mv: +me.mv.toFixed(2), cr: me.crouch ? 1 : 0 }); }
+    if (me.dead && (me.ads || me.crouch)) { setAds(false); if (me.crouch) toggleCrouch(); }
+    $('adsOverlay').classList.toggle('on', me.ads); $('cross').classList.toggle('ads', me.ads); $('sprintTag').classList.toggle('on', me.sprint);
     if (!(settingsOpen && mode !== 'online')) net.update(dt); // vs bots pauses while settings are open
 
     // Others: smooth toward the latest snapshot
@@ -740,9 +775,9 @@ function frame(now) {
       const o = others[id]; if (!o.d) continue;
       o.rx += (o.d.x - o.rx) * k; o.ry += (o.d.y - o.ry) * k; o.rz += (o.d.z - o.rz) * k;
       o.ryaw += A.angDiff(o.d.yaw, o.ryaw) * k;
-      animChar(o.ch, o.rx, o.ry, o.rz, o.ryaw, o.d.mv, o.d.dead, dt, o.d.pitch);
+      animChar(o.ch, o.rx, o.ry, o.rz, o.ryaw, o.d.mv, o.d.dead, dt, o.d.pitch, o.d.crouch);
     }
-    if (myChar) animChar(myChar, me.x, me.y, me.z, me.yaw, me.mv, me.dead, dt, me.pitch);
+    if (myChar) animChar(myChar, me.x, me.y, me.z, me.yaw, me.mv, me.dead, dt, me.pitch, me.crouch);
     updateCamera(dt);
     if (!me.dead) { const ct = crosshairTarget(); $('cross').classList.toggle('on', !!ct.hp); }
     updateHud();
@@ -887,7 +922,7 @@ addEventListener('devicemotion', e => {
   else if (ang === 270 || ang === -90) { yr = -rx; pr = ry; }  // landscape, charging port on the left
   else { yr = ry; pr = rx; }                                    // portrait
   if (S.gyroInvertX) yr = -yr;
-  const k = Math.PI / 180 * dt * S.gyroSens;
+  const k = Math.PI / 180 * dt * S.gyroSens * aimScale();
   me.yaw += yr * k;
   me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch + pr * k * (S.invertY ? -1 : 1)));
 });

@@ -8,6 +8,7 @@
 
   function createFx(opts) {
     const { scene, camera, A, volume } = opts;
+    const tracersOn = opts.tracers || (() => false), shakeOn = opts.shake || (() => false);
 
     // ================= AUDIO =================
     let ac = null, master = null, noise = null;
@@ -190,6 +191,7 @@
     const tracerMat = new THREE.LineBasicMaterial({ color: '#ffe7a0', transparent: true, opacity: 0.85 });
     const tracers = [];
     function tracer(o, e) {
+      if (!tracersOn()) return;
       const len = Math.hypot(e[0] - o[0], e[1] - o[1], e[2] - o[2]);
       if (len < 0.5) return;
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
@@ -212,7 +214,7 @@
 
     // Camera shake
     let shakeAmt = 0;
-    function shake(a) { shakeAmt = Math.min(0.12, shakeAmt + a); }
+    function shake(a) { if (shakeOn()) shakeAmt = Math.min(0.12, shakeAmt + a); }
     function shakeOffset() { return shakeAmt > 0.001 ? [(Math.random() - 0.5) * shakeAmt, (Math.random() - 0.5) * shakeAmt] : [0, 0]; }
 
     // A shot happened: tracer, impact effects and sounds.

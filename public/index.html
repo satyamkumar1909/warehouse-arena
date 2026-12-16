@@ -209,7 +209,7 @@ try { mySkin = localStorage.getItem('wa-skin') || ''; } catch (e) {}
 if (!AnimeChar.parse(mySkin)) { mySkin = AnimeChar.randomSkin(); try { localStorage.setItem('wa-skin', mySkin); } catch (e) {} }
 
 // ---------- Settings (saved on this device) ----------
-const DEF = { aimAssist: true, gyro: false, gyroSens: 1, gyroInvertX: false, touchSens: 1, mouseSens: 1, invertY: false, difficulty: 'normal', gfx: isTouch ? 'medium' : 'high', fov: 70, fps: false, volume: 80, btnSize: 'normal', leftFire: true };
+const DEF = { tracers: false, camShake: false, aimAssist: true, gyro: false, gyroSens: 1, gyroInvertX: false, touchSens: 1, mouseSens: 1, invertY: false, difficulty: 'normal', gfx: isTouch ? 'medium' : 'high', fov: 70, fps: false, volume: 80, btnSize: 'normal', leftFire: true };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wa-settings') || '{}')); } catch (e) {}
 function saveSettings() { try { localStorage.setItem('wa-settings', JSON.stringify(S)); } catch (e) {} }
@@ -228,6 +228,8 @@ const SCHEMA = [
   { k: 'gfx', t: 'seg', l: 'Quality', d: 'Low runs smoothest on older phones', opts: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] },
   { k: 'fov', t: 'range', l: 'Field of view', min: 60, max: 95, step: 1 },
   { k: 'fps', t: 'toggle', l: 'Show FPS' },
+  { k: 'tracers', t: 'toggle', l: 'Bullet tracer lines', d: 'Lines showing where bullets fly' },
+  { k: 'camShake', t: 'toggle', l: 'Camera shake', d: 'Screen shakes when firing or hit' },
   { h: 'Sound' },
   { k: 'volume', t: 'range', l: 'Volume', min: 0, max: 100, step: 5 },
   { h: 'Buttons', touch: 1 },
@@ -363,7 +365,7 @@ function setHpBar(ch, hp, dead) {
 function disposeChar(ch) { scene.remove(ch.root); ch.root.traverse(o => { if (o.isSprite && o.material.map && o.material.map !== flashMat.map) { o.material.map.dispose(); o.material.dispose(); } }); }
 
 // ---------- Sound and bullet effects (fx.js) ----------
-const FX = WAFX.createFx({ scene, camera, A, volume: () => S.volume });
+const FX = WAFX.createFx({ scene, camera, A, volume: () => S.volume, tracers: () => S.tracers, shake: () => S.camShake });
 const audio = () => FX.audio();
 
 // ---------- Networking: online (WebSocket) or local (vs bots) ----------

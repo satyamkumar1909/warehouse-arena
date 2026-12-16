@@ -178,7 +178,7 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
   <canvas id="preview" width="220" height="280" aria-label="Character preview"></canvas>
   <div>
     <div class="lbl">Suit colour</div><div class="swatches" id="cOutfit"></div>
-    <div class="lbl">Visor colour</div><div class="swatches" id="cHair"></div>
+    <div class="lbl hide">Visor colour</div><div class="swatches hide" id="cHair"></div>
     <button class="btn g" id="cRandom">Random</button>
     <button class="btn y" id="cDone">Done</button>
   </div>
@@ -669,7 +669,7 @@ $('online').onclick = () => begin('online');
 $('offline').onclick = () => begin('offline');
 // Load the soldier model before allowing play
 ['online', 'offline', 'openChar'].forEach(id => { $(id).disabled = true; $(id).dataset.t = $(id).textContent; $(id).textContent = 'Loading...'; });
-AnimeChar.load('soldier.glb').then(() => {
+AnimeChar.load('swat.glb').then(() => {
   ['online', 'offline', 'openChar'].forEach(id => { $(id).disabled = false; $(id).textContent = $(id).dataset.t; });
 }).catch(() => { $('msg').textContent = 'Could not load the character model. Check your connection and reopen the game.'; });
 
@@ -778,7 +778,9 @@ function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch, crouch) {
   ch.aimT = Math.max(0, ch.aimT - dt);
   let want = yaw;
   const sp = dt > 0 ? Math.hypot(dx, dz) / dt : 0;
-  if (!dead && ch.aimT <= 0 && sp > 0.8 && sp < 40) want = Math.atan2(-dx, -dz);
+  const moving = sp > 0.8 && sp < 40;
+  if (moving) ch.vh = Math.atan2(-dx, -dz);
+  if (!dead && ch.aimT <= 0 && moving) want = ch.vh;
   ch.face += A.angDiff(want, ch.face) * Math.min(1, dt * (ch.aimT > 0 ? 22 : 9));
   ch.root.position.set(x, y, z); ch.root.rotation.y = ch.face;
   pitch = (pitch || 0) * Math.max(0, Math.cos(A.angDiff(yaw, ch.face)));
@@ -794,7 +796,7 @@ function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch, crouch) {
     // Far-away players animate at half rate to save CPU on weak phones
     const far = ch !== myChar && Math.hypot(x - camera.position.x, z - camera.position.z) > 25;
     ch.animAcc = (ch.animAcc || 0) + dt;
-    if (!far || (ch.animTick = !ch.animTick)) { ch.update(ch.animAcc, mv, pitch, dead, crouch); ch.animAcc = 0; }
+    if (!far || (ch.animTick = !ch.animTick)) { ch.update(ch.animAcc, mv, pitch, dead, crouch, ch.vh === undefined ? 0 : A.angDiff(ch.vh, ch.face), ch.aimT > 0); ch.animAcc = 0; }
   }
   const bob = dead ? 0.15 : 0;
   ch.body.position.y += (bob - ch.body.position.y) * Math.min(1, dt * 12);

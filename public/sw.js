@@ -1,6 +1,6 @@
 // Service worker: caches the game so "Play vs Bots" works offline.
-const CACHE = 'warehouse-arena-v7';
-const FILES = ['./', 'index.html', 'shared.js', 'fx.js', 'GLTFLoader.js', 'SkeletonUtils.js', 'character.js', 'soldier.glb', 'three.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'maskable-512.png'];
+const CACHE = 'warehouse-arena-v8';
+const FILES = ['./', 'index.html', 'shared.js', 'fx.js', 'GLTFLoader.js', 'SkeletonUtils.js', 'character.js', 'swat.glb', 'three.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'maskable-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

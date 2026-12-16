@@ -1,12 +1,14 @@
 // Realistic soldier character for Warehouse Arena.
-// Model: animated soldier from mixamo.com (Idle / Walk / Run), loaded from soldier.glb.
-// The rifle-holding pose is added in code by pointing the arm bones at grip points on the gun.
-// Skin string: "<unused>-<visorColor 0-7>-<suitColor 0-7>", e.g. "0-1-3".
+// Model: "Swat Guy" from mixamo.com with rifle animations, packed into swat.glb.
+// Clips: Idle, Walk, Run, Back, SideA (strafe right; played backwards for left), CrouchWalk, CrouchIdle, Death.
+// Each clip is split into lower body (legs) and upper body (spine, arms, head), so the player can
+// strafe or walk backwards while the upper body keeps aiming.
+// Skin string: "<unused>-<unused 0-7>-<suitColor 0-7>", e.g. "0-1-3".
 (function (root) {
   'use strict';
   const THREE = root.THREE;
 
-  const SUIT_COLORS = ['#ffffff', '#8fa36a', '#d2b07a', '#7f8c99', '#55658a', '#9a4a4a', '#4a4a4a', '#b9c9d6'];
+  const SUIT_COLORS = ['#ffffff', '#b7c49a', '#e2c79a', '#aeb8c2', '#8f9cc0', '#c48a8a', '#7a7a7a', '#dfe8ef'];
   const SUIT_NAMES = ['Original', 'Olive', 'Desert', 'Urban', 'Navy', 'Maroon', 'Black', 'Arctic'];
   const VISOR_COLORS = ['#ffb02e', '#2ec4ff', '#ff3d3d', '#3dff8a', '#c86bff', '#f2f2f2', '#ff7ac8', '#222222'];
 
@@ -18,19 +20,25 @@
     return `0-${Math.floor(Math.random() * 8)}-${Math.floor(Math.random() * 8)}`;
   }
 
-  let base = null, clips = null, sideSign = 1, readyResolve, readyReject;
+  const LOWER = /(Hips|UpLeg|Leg|Foot|ToeBase|Toe_End)\./;
+  let base = null, clips = null, readyResolve, readyReject;
   const ready = new Promise((res, rej) => { readyResolve = res; readyReject = rej; });
   function load(url) {
     new THREE.GLTFLoader().load(url, g => {
       base = g.scene;
+      base.rotation.y = Math.PI; // the model faces +z; the game's forward is -z
       clips = {};
-      for (const a of g.animations) clips[a.name] = a;
-      base.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
-      // Which side (+x or -x) is the model's right hand on, when it faces -z?
-      base.updateMatrixWorld(true);
-      const p = new THREE.Vector3();
-      base.getObjectByName('mixamorigRightHand').getWorldPosition(p);
-      sideSign = p.x >= 0 ? 1 : -1;
+      for (const a of g.animations) {
+        clips[a.name] = a;
+        clips[a.name + ':L'] = new THREE.AnimationClip(a.name + ':L', a.duration, a.tracks.filter(t => LOWER.test(t.name)));
+        clips[a.name + ':U'] = new THREE.AnimationClip(a.name + ':U', a.duration, a.tracks.filter(t => !LOWER.test(t.name)));
+      }
+      base.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = true; o.frustumCulled = false;
+        const m = o.material; // cheaper lighting than the exported PBR material
+        o.material = new THREE.MeshLambertMaterial({ map: m.map, skinning: true });
+      });
       readyResolve();
     }, undefined, e => readyReject(e));
     return ready;
@@ -72,92 +80,102 @@
     return m;
   }
 
-  // Turn `bone` so that its `child` lies in the direction of `target` (world space)
-  const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _qw = new THREE.Quaternion(), _qp = new THREE.Quaternion();
-  function pointBone(bone, child, target) {
-    bone.getWorldPosition(_a);
-    child.getWorldPosition(_b);
-    const cur = _b.sub(_a).normalize();
-    const want = _w.copy(target).sub(_a).normalize();
-    _q.setFromUnitVectors(cur, want);
-    bone.getWorldQuaternion(_qw);
-    _qw.premultiply(_q);
+  const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qp = new THREE.Quaternion();
+  const UP = new THREE.Vector3(0, 1, 0);
+  const GRIP = new THREE.Vector3(0, -0.1, 0.05);    // where the right hand holds the rifle (rifle space)
+  const TIP = new THREE.Vector3(0, 0.02, -0.66);    // end of the barrel (rifle space)
+  // Rotate a bone by `q` given in world space
+  function worldRotate(bone, q) {
+    bone.getWorldQuaternion(_qa); _qa.premultiply(q);
     bone.parent.getWorldQuaternion(_qp);
-    bone.quaternion.copy(_qp.invert().multiply(_qw));
-    bone.updateMatrixWorld(true);
+    bone.quaternion.copy(_qp.invert().multiply(_qa));
   }
 
-  // Returns { root, body, legs, update(dt, mv, pitch, dead) }
+  // Returns { root, body, legs, update(dt, mv, pitch, dead, crouch, rel, aiming), muzzle }
   function build(skin) {
     const s = parse(skin) || { style: 0, hair: 0, outfit: 0 };
     const rootG = new THREE.Group(), body = new THREE.Group();
     rootG.add(body);
     const model = THREE.SkeletonUtils.clone(base);
     body.add(model);
-
-    // Tint suit and visor
-    model.traverse(o => {
-      if (!o.isMesh) return;
-      o.material = o.material.clone();
-      if (/visor/i.test(o.name)) { o.material.color = new THREE.Color(VISOR_COLORS[s.hair]); if (o.material.emissive) o.material.emissive = new THREE.Color(VISOR_COLORS[s.hair]).multiplyScalar(0.35); }
-      else o.material.color = new THREE.Color(SUIT_COLORS[s.outfit]);
-    });
+    const tint = new THREE.Color('#ffffff').lerp(new THREE.Color(SUIT_COLORS[s.outfit]), 0.7);
+    model.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color = tint; } });
 
     const bone = n => model.getObjectByName('mixamorig' + n);
-    const B = { ra: bone('RightArm'), rf: bone('RightForeArm'), rh: bone('RightHand'), la: bone('LeftArm'), lf: bone('LeftForeArm'), lh: bone('LeftHand'),
-      rul: bone('RightUpLeg'), rl: bone('RightLeg'), rft: bone('RightFoot'), lul: bone('LeftUpLeg'), ll: bone('LeftLeg'), lft: bone('LeftFoot') };
+    const B = { rh: bone('RightHand'), lh: bone('LeftHand'), sp: [bone('Spine'), bone('Spine1'), bone('Spine2')] };
 
     const rifle = makeRifle();
     body.add(rifle);
+    const muzzle = new THREE.Vector3(0.13, 1.35, -0.98);
 
     const mixer = new THREE.AnimationMixer(model);
-    const act = {}, w = { Idle: 1, Walk: 0, Run: 0 };
-    for (const n of ['Idle', 'Walk', 'Run']) { act[n] = mixer.clipAction(clips[n]); act[n].play(); act[n].setEffectiveWeight(w[n]); }
+    const NAMES = ['Idle', 'Walk', 'Run', 'Back', 'SideA', 'CrouchWalk', 'CrouchIdle'];
+    const L = {}, U = {}, wL = {}, wU = {};
+    for (const n of NAMES) {
+      L[n] = mixer.clipAction(clips[n + ':L']); U[n] = mixer.clipAction(clips[n + ':U']);
+      wL[n] = wU[n] = n === 'Idle' ? 1 : 0;
+      for (const a of [L[n], U[n]]) { a.play(); a.setEffectiveWeight(wL[n]); }
+    }
+    const death = mixer.clipAction(clips.Death);
+    death.setLoop(THREE.LoopOnce, 1); death.clampWhenFinished = true;
+    let wasDead = false;
     mixer.update(Math.random() * 2);
 
-    const sx = sideSign, pivot = new THREE.Vector3(0, 1.4, 0);
-    let crouchAmt = 0, yOff = 0;
-    const rot = (x, y, z, pitch) => { // tilt a body-space point up/down around the shoulders
-      const dy = y - pivot.y, dz = z - pivot.z, c = Math.cos(pitch), sn = Math.sin(pitch);
-      return new THREE.Vector3(x, pivot.y + dy * c - dz * sn + yOff, pivot.z + dy * sn + dz * c);
-    };
-    const toWorld = v => body.localToWorld(v);
-
-    function update(dt, mv, pitch, dead, crouch) {
-      // Blend Idle / Walk / Run by movement speed
-      const tgt = dead || mv <= 0.05 ? 'Idle' : mv > 0.6 ? 'Run' : 'Walk';
-      const k = Math.min(1, dt * 8);
-      for (const n in act) { w[n] += ((n === tgt ? 1 : 0) - w[n]) * k; act[n].setEffectiveWeight(w[n]); }
-      act.Run.timeScale = 0.85 + mv * 0.3;
-      mixer.update(dt);
-      // Crouch: lower the whole body, then bend the legs into a kneel
-      crouchAmt += ((crouch && !dead ? 1 : 0) - crouchAmt) * Math.min(1, dt * 10);
-      yOff = -0.45 * crouchAmt;
-      model.position.y = yOff;
-      model.updateMatrixWorld(true);
-      if (crouchAmt > 0.5 && !dead) {
-        const lx = -sx * 0.12, rx = sx * 0.14;
-        pointBone(B.lul, B.ll, toWorld(new THREE.Vector3(lx, 0.52, -0.38)));   // left knee up
-        pointBone(B.ll, B.lft, toWorld(new THREE.Vector3(lx, 0.08, -0.32)));   // left foot flat
-        pointBone(B.rul, B.rl, toWorld(new THREE.Vector3(rx, 0.1, 0.02)));     // right knee on the ground
-        pointBone(B.rl, B.rft, toWorld(new THREE.Vector3(rx, 0.12, 0.42)));    // right foot behind
+    function update(dt, mv, pitch, dead, crouch, rel, aiming) {
+      rel = rel || 0;
+      if (dead) {
+        if (!wasDead) { wasDead = true; death.reset().setEffectiveWeight(1).play(); for (const n of NAMES) { L[n].setEffectiveWeight(0); U[n].setEffectiveWeight(0); } }
+        mixer.update(dt);
+        rifle.visible = false;
+        return;
       }
-      rifle.visible = !dead;
-      if (dead) return;
+      if (wasDead) { wasDead = false; death.stop(); }
 
-      // Rifle at chest height, tilted with the aim
-      const p = -(pitch || 0) * 0.9;
-      rifle.position.copy(rot(sx * 0.13, 1.33, -0.32, p));
-      rifle.rotation.set(-p, 0, 0);
+      // Pick the leg animation from speed and direction (rel = walking direction relative to the body)
+      const a = Math.abs(rel);
+      let legs, ts = 1;
+      if (crouch) { legs = mv > 0.05 ? 'CrouchWalk' : 'CrouchIdle'; ts = 0.9 + mv * 0.8; }
+      else if (mv <= 0.05) legs = 'Idle';
+      else if (a < 0.8) { legs = mv < 0.45 ? 'Walk' : 'Run'; ts = legs === 'Run' ? 0.9 + mv * 0.45 : 0.8 + mv; }
+      else if (a > 2.35) { legs = 'Back'; ts = 1 + mv * 0.6; }
+      else { legs = 'SideA'; ts = (rel < 0 ? 1 : -1) * (1.2 + mv * 0.8); } // rel < 0: moving right
+      // Upper body: aiming pose while shooting/scoped, otherwise follow the legs
+      const arms = aiming ? (crouch ? 'CrouchIdle' : 'Idle') : legs;
+      const k = Math.min(1, dt * 10);
+      for (const n of NAMES) {
+        wL[n] += ((n === legs ? 1 : 0) - wL[n]) * k; L[n].setEffectiveWeight(wL[n]);
+        wU[n] += ((n === arms ? 1 : 0) - wU[n]) * k; U[n].setEffectiveWeight(wU[n]);
+      }
+      L[legs].timeScale = ts;
+      if (legs === arms) U[arms].timeScale = ts; else U[arms].timeScale = 1;
+      // keep upper and lower halves of the same clip in step
+      if (legs === arms) U[legs].time = L[legs].time;
+      mixer.update(dt);
 
-      // Arms: elbow first, then the hand onto the grip points
-      pointBone(B.ra, B.rf, toWorld(rot(sx * 0.3, 1.12, -0.12, p)));
-      pointBone(B.rf, B.rh, toWorld(rot(sx * 0.13, 1.25, -0.28, p)));
-      pointBone(B.la, B.lf, toWorld(rot(-sx * 0.08, 1.12, -0.42, p)));
-      pointBone(B.lf, B.lh, toWorld(rot(sx * 0.12, 1.3, -0.62, p)));
+      // Look up/down by bending the spine
+      model.updateMatrixWorld(true);
+      if (pitch) {
+        _r.set(1, 0, 0).transformDirection(body.matrixWorld);
+        _q.setFromAxisAngle(_r, pitch / 3);
+        for (const b of B.sp) { worldRotate(b, _q); b.updateMatrixWorld(true); }
+      }
+
+      // Rifle between the two hands: right hand on the grip, barrel toward the left hand
+      body.updateMatrixWorld(true);
+      B.rh.getWorldPosition(_v1); body.worldToLocal(_v1);
+      B.lh.getWorldPosition(_v2); body.worldToLocal(_v2);
+      _f.copy(_v2).sub(_v1).normalize();                // barrel direction (body space)
+      _u.copy(UP).addScaledVector(_f, -_f.dot(UP)).normalize();
+      _r.crossVectors(_u, _f).normalize();
+      _m.makeBasis(_r.negate(), _u, _f.clone().negate()); // rifle looks down its -z axis
+      rifle.quaternion.setFromRotationMatrix(_m);
+      rifle.position.copy(_v1).sub(GRIP.clone().applyQuaternion(rifle.quaternion));
+      rifle.visible = true;
+      rifle.updateMatrix();
+      muzzle.copy(TIP).applyMatrix4(rifle.matrix);
     }
 
-    return { root: rootG, body, legs: [], update, muzzle: new THREE.Vector3(sx * 0.13, 1.35, -0.98) };
+    return { root: rootG, body, legs: [], update, muzzle };
   }
 
   root.AnimeChar = { load, ready: () => ready, build, parse, randomSkin, SUIT_COLORS, SUIT_NAMES, VISOR_COLORS };

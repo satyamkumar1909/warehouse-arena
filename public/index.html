@@ -79,7 +79,7 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 
 /* Touch controls */
 #touch{position:fixed;inset:0;z-index:6}
-.tbtn{position:absolute;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.45);color:#fff;display:flex;align-items:center;justify-content:center;font:700 14px Rajdhani,sans-serif;pointer-events:none}
+.tbtn{position:absolute;border-radius:50%;transform:scale(var(--bs,1));background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.45);color:#fff;display:flex;align-items:center;justify-content:center;font:700 14px Rajdhani,sans-serif;pointer-events:none}
 #tFire{width:84px;height:84px;right:max(26px,env(safe-area-inset-right));bottom:max(90px,calc(env(safe-area-inset-bottom) + 80px));background:rgba(255,80,60,.35);font-size:17px}
 #tFire2{width:62px;height:62px;left:max(20px,env(safe-area-inset-left));top:42%;background:rgba(255,80,60,.3)}
 #tJump{width:60px;height:60px;right:max(124px,calc(env(safe-area-inset-right) + 114px));bottom:max(40px,calc(env(safe-area-inset-bottom) + 30px))}
@@ -88,6 +88,25 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 #joyBase{position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.35);transform:translate(-50%,-50%);pointer-events:none}
 #joyKnob{position:absolute;width:54px;height:54px;border-radius:50%;background:rgba(255,198,41,.65);transform:translate(-50%,-50%);pointer-events:none}
 .touchdev #ammo{bottom:max(186px,calc(env(safe-area-inset-bottom) + 176px));font-size:26px}
+/* Settings */
+#gear{position:fixed;z-index:8;top:max(58px,calc(env(safe-area-inset-top) + 48px));left:max(10px,env(safe-area-inset-left));min-width:44px;height:44px;padding:0 12px;border-radius:6px;background:rgba(0,0,0,.55);color:#ffc629;font:700 15px Rajdhani,sans-serif}
+#fps{position:fixed;z-index:8;top:max(10px,env(safe-area-inset-top));right:max(80px,calc(env(safe-area-inset-right) + 70px));background:rgba(0,0,0,.5);padding:3px 8px;border-radius:4px;font-size:14px;color:#9fe59f;pointer-events:none}
+#settings{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(10,11,14,.78);overflow:auto;touch-action:pan-y}
+#settings .card{width:min(560px,100%);max-height:calc(100vh - 24px);overflow:auto;padding:18px 20px}
+#settings h2{font-size:30px;color:#ffc629;margin-bottom:4px}
+#settings h3{font-size:15px;color:#9aa0a8;margin:16px 0 4px;text-transform:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;border-top:1px solid #33373d;padding:6px 0}
+.row label{font-size:17px;color:#fff;flex:1}
+.row small{display:block;color:#9aa0a8;font-size:13px}
+.row input[type=range]{width:min(200px,45vw);accent-color:#ffc629;height:32px}
+.row .val{width:44px;text-align:right;color:#ffc629;font-size:16px}
+.seg{display:flex;border:2px solid #3a3e45;border-radius:6px;overflow:hidden}
+.seg button{background:#15171a;color:#c9ccd2;padding:0 12px;min-height:40px;font-size:15px}
+.seg button.on{background:#ffc629;color:#15171a}
+.tog{width:56px;height:32px;border-radius:16px;background:#3a3e45;position:relative;flex:none}
+.tog:after{content:'';position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#c9ccd2;transition:left .15s}
+.tog.on{background:#ffc629}.tog.on:after{left:28px;background:#15171a}
+#gyroMsg{color:#ff8a7a;font-size:14px;min-height:18px}
 @media (max-height:520px){#menu{align-items:flex-start;padding:12px}.card{padding:16px 18px}.card h1{font-size:30px}.card h1 span{font-size:22px}.card p{margin:6px 0 10px}.card input{padding:9px;margin-bottom:10px}.btn{min-height:44px;margin-bottom:8px}.keys{font-size:13px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -101,6 +120,7 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
     <input id="name" maxlength="14" autocomplete="off" placeholder="Player">
     <button class="btn y" id="online">Play Online</button>
     <button class="btn g" id="offline">Play vs Bots</button>
+    <button class="btn g" id="openSettings">Settings</button>
     <div id="msg"></div>
     <div class="keys" id="keys">PC: WASD move, mouse aim, click shoot, Space jump, R reload, Tab scoreboard.<br>Phone: left thumb moves, right thumb aims, Fire button shoots (drag it to aim while firing).</div>
   </div>
@@ -118,6 +138,14 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
   <div id="dead" class="hide"><h2 class="stencil">ELIMINATED</h2><p id="killer"></p><p id="respawn"></p></div>
   <div id="paused" class="hide">Click to play</div>
 </div>
+
+<button id="gear" class="hide" aria-label="Settings">SETTINGS</button>
+<div id="fps" class="hide">60 FPS</div>
+<div id="settings" class="hide"><div class="card">
+  <h2 class="stencil">SETTINGS</h2>
+  <div id="setBody"></div>
+  <button class="btn y" id="setDone" style="margin-top:16px;position:sticky;bottom:0;box-shadow:0 -10px 16px #22252a">Done</button>
+</div></div>
 
 <div id="board" class="hide"><div class="card"><h2 class="stencil" id="bTitle">Scoreboard</h2><div class="sub" id="bSub"></div><table><thead><tr><th>Player</th><th>Kills</th><th>Deaths</th></tr></thead><tbody id="bRows"></tbody></table></div></div>
 
@@ -143,6 +171,32 @@ const A = window.Arena, C = A.C;
 const $ = id => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (isTouch) document.body.classList.add('touchdev');
+
+// ---------- Settings (saved on this device) ----------
+const DEF = { gyro: false, gyroSens: 1, touchSens: 1, mouseSens: 1, invertY: false, difficulty: 'normal', gfx: isTouch ? 'medium' : 'high', fov: 70, fps: false, volume: 80, btnSize: 'normal', leftFire: true };
+let S = Object.assign({}, DEF);
+try { Object.assign(S, JSON.parse(localStorage.getItem('wa-settings') || '{}')); } catch (e) {}
+function saveSettings() { try { localStorage.setItem('wa-settings', JSON.stringify(S)); } catch (e) {} }
+const SCHEMA = [
+  { h: 'Aim' },
+  { k: 'gyro', t: 'toggle', l: 'Gyroscope aim', d: 'Move the phone to aim, together with touch', touch: 1 },
+  { k: 'gyroSens', t: 'range', l: 'Gyro sensitivity', min: 0.2, max: 3, step: 0.1, touch: 1 },
+  { k: 'touchSens', t: 'range', l: 'Touch aim sensitivity', min: 0.3, max: 2.5, step: 0.1, touch: 1 },
+  { k: 'mouseSens', t: 'range', l: 'Mouse sensitivity', min: 0.3, max: 2.5, step: 0.1, pc: 1 },
+  { k: 'invertY', t: 'toggle', l: 'Invert up/down aim' },
+  { h: 'Bots' },
+  { k: 'difficulty', t: 'seg', l: 'Bot difficulty', d: 'Used in Play vs Bots', opts: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] },
+  { h: 'Graphics' },
+  { k: 'gfx', t: 'seg', l: 'Quality', d: 'Low runs smoothest on older phones', opts: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] },
+  { k: 'fov', t: 'range', l: 'Field of view', min: 60, max: 95, step: 1 },
+  { k: 'fps', t: 'toggle', l: 'Show FPS' },
+  { h: 'Sound' },
+  { k: 'volume', t: 'range', l: 'Volume', min: 0, max: 100, step: 5 },
+  { h: 'Buttons', touch: 1 },
+  { k: 'btnSize', t: 'seg', l: 'Button size', opts: [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], touch: 1 },
+  { k: 'leftFire', t: 'toggle', l: 'Left FIRE button', touch: 1 }
+];
+
 let savedName = '';
 try { savedName = localStorage.getItem('wa-name') || ''; } catch (e) {}
 $('name').value = savedName;
@@ -290,14 +344,15 @@ function audio() {
   return ac;
 }
 function gunSound(vol) {
-  if (!ac || vol < 0.02) return;
+  if (!ac || vol < 0.02 || S.volume <= 0) return;
   const s = ac.createBufferSource(); s.buffer = noiseBuf;
   const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900 + vol * 2200;
-  const g = ac.createGain(); g.gain.value = 0.5 * vol;
+  const g = ac.createGain(); g.gain.value = 0.5 * vol * (S.volume / 100);
   s.connect(f); f.connect(g); g.connect(ac.destination); s.start();
 }
 function tick(freq, dur, vol) {
-  if (!ac) return;
+  if (!ac || S.volume <= 0) return;
+  vol *= S.volume / 100;
   const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = freq; o.type = 'square';
   g.gain.setValueAtTime(vol, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
   o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
@@ -306,7 +361,7 @@ function tick(freq, dur, vol) {
 // ---------- Networking: online (WebSocket) or local (vs bots) ----------
 class LocalNet {
   constructor(name, h) {
-    this.h = h; this.w = new A.World();
+    this.h = h; this.w = new A.World({ difficulty: S.difficulty });
     this.w.addPlayer('me', name, false);
     for (let i = 0; i < C.MAX_PLAYERS - 1; i++) this.w.addBot();
     setTimeout(() => { h.welcome('me'); this.flush(); }, 0);
@@ -470,13 +525,13 @@ cv.addEventListener('mousedown', e => {
 addEventListener('mouseup', e => { if (e.button === 0) firing = false; });
 addEventListener('mousemove', e => {
   if (!playing || document.pointerLockElement !== cv) return;
-  me.yaw -= e.movementX * SENS; me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch - e.movementY * SENS));
+  const ms = SENS * S.mouseSens; me.yaw -= e.movementX * ms; me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch - e.movementY * ms * (S.invertY ? -1 : 1)));
 });
 document.addEventListener('pointerlockchange', () => { if (playing && !isTouch) $('paused').classList.toggle('hide', document.pointerLockElement === cv); });
 
 // Touch controls
 const tz = $('touch');
-function inBtn(id, x, y) { const r = $(id).getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2; return Math.hypot(x - cx, y - cy) < r.width / 2 + 10; }
+function inBtn(id, x, y) { if ($(id).classList.contains('hide')) return false; const r = $(id).getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2; return Math.hypot(x - cx, y - cy) < r.width / 2 + 10; }
 tz.addEventListener('pointerdown', e => {
   e.preventDefault(); audio();
   const x = e.clientX, y = e.clientY;
@@ -503,7 +558,7 @@ tz.addEventListener('pointermove', e => {
   }
   const L = look[e.pointerId];
   if (L) {
-    me.yaw -= (e.clientX - L.x) * TSENS; me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch - (e.clientY - L.y) * TSENS));
+    const ts = TSENS * S.touchSens; me.yaw -= (e.clientX - L.x) * ts; me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch - (e.clientY - L.y) * ts * (S.invertY ? -1 : 1)));
     L.x = e.clientX; L.y = e.clientY;
   }
 });
@@ -534,13 +589,16 @@ function startPlaying() {
   playing = true;
   $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('msg').textContent = '';
   if (isTouch) { $('touch').classList.remove('hide'); $('cross').style.display = ''; try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {} }
-  else { $('paused').classList.remove('hide'); $('tFire2').classList.add('hide'); }
+  else { $('paused').classList.remove('hide'); }
+  $('gear').classList.remove('hide');
+  applySettings();
 }
 function stopPlaying(msg) {
   playing = false; if (net) net.close(); net = null; myId = null;
   for (const id in others) { disposeChar(others[id].ch); delete others[id]; }
   if (myChar) { disposeChar(myChar); myChar = null; }
   $('menu').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide');
+  $('gear').classList.add('hide'); $('fps').classList.add('hide');
   $('msg').style.color = '#ff8a7a'; $('msg').textContent = msg || '';
   if (document.pointerLockElement) document.exitPointerLock();
 }
@@ -601,12 +659,14 @@ function animChar(ch, x, y, z, yaw, mv, dead, dt) {
   if (ch.flashT > 0) { ch.flashT -= dt; if (ch.flashT <= 0) ch.flash.visible = false; }
 }
 
+let fpsN = 0, fpsT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  fpsN++; if (now - fpsT > 500) { if (S.fps) $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' FPS'; fpsN = 0; fpsT = now; }
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (playing && net && myId) {
     // Local movement
-    if (!me.dead && (!lastSnap || lastSnap.ph === 'play')) {
+    if (!me.dead && !settingsOpen && (!lastSnap || lastSnap.ph === 'play')) {
       let f = 0, s = 0;
       if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
       if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
@@ -620,7 +680,7 @@ function frame(now) {
     if (recoil > 0) { const r = Math.min(recoil, dt * 0.25); me.pitch = Math.min(1.1, me.pitch + r * 0.6); recoil -= r; }
     sendT += dt;
     if (mode !== 'online' || sendT >= 0.05) { sendT = 0; if (!me.dead) net.state({ x: +me.x.toFixed(3), y: +me.y.toFixed(3), z: +me.z.toFixed(3), yaw: +me.yaw.toFixed(4), pitch: +me.pitch.toFixed(4), mv: +me.mv.toFixed(2) }); }
-    net.update(dt);
+    if (!(settingsOpen && mode !== 'online')) net.update(dt); // vs bots pauses while settings are open
 
     // Others: smooth toward the latest snapshot
     const k = Math.min(1, dt * 14);
@@ -643,6 +703,98 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
+
+// ---------- Settings panel ----------
+let settingsOpen = false;
+function renderSettings() {
+  const parts = [];
+  for (const it of SCHEMA) {
+    if ((it.touch && !isTouch) || (it.pc && isTouch)) continue;
+    if (it.h) { parts.push(`<h3>${it.h}</h3>`); continue; }
+    const label = `<label>${it.l}${it.d ? `<small>${it.d}</small>` : ''}</label>`;
+    if (it.t === 'toggle') parts.push(`<div class="row">${label}<button class="tog${S[it.k] ? ' on' : ''}" data-k="${it.k}" role="switch" aria-checked="${!!S[it.k]}" aria-label="${it.l}"></button></div>`);
+    else if (it.t === 'range') parts.push(`<div class="row">${label}<input type="range" data-k="${it.k}" min="${it.min}" max="${it.max}" step="${it.step}" value="${S[it.k]}" aria-label="${it.l}"><span class="val" id="v_${it.k}">${S[it.k]}</span></div>`);
+    else if (it.t === 'seg') parts.push(`<div class="row">${label}<div class="seg">${it.opts.map(([v, t]) => `<button data-k="${it.k}" data-v="${v}" class="${S[it.k] === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`);
+    if (it.k === 'gyro') parts.push('<div id="gyroMsg"></div>');
+  }
+  $('setBody').innerHTML = parts.join('');
+}
+function openSettings() {
+  settingsOpen = true; firing = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  renderSettings(); $('settings').classList.remove('hide');
+}
+function closeSettings() { settingsOpen = false; $('settings').classList.add('hide'); }
+$('openSettings').onclick = openSettings;
+$('gear').onclick = openSettings;
+$('setDone').onclick = closeSettings;
+addEventListener('keydown', e => { if (e.code === 'KeyO' && playing) { settingsOpen ? closeSettings() : openSettings(); } });
+$('setBody').addEventListener('click', e => {
+  const b = e.target.closest('button[data-k]'); if (!b) return;
+  const k = b.dataset.k;
+  if (b.classList.contains('tog')) {
+    S[k] = !S[k];
+    if (k === 'gyro' && S.gyro) enableGyro();
+  } else S[k] = b.dataset.v;
+  saveSettings(); applySettings(); renderSettings();
+});
+$('setBody').addEventListener('input', e => {
+  const r = e.target; if (!r.dataset || !r.dataset.k) return;
+  S[r.dataset.k] = +r.value; $('v_' + r.dataset.k).textContent = r.value;
+  saveSettings(); applySettings();
+});
+
+let lastGfx = '';
+function applySettings() {
+  camera.fov = S.fov; camera.updateProjectionMatrix();
+  if (S.gfx !== lastGfx) {
+    lastGfx = S.gfx;
+    const pr = { low: 0.75, medium: isTouch ? 1.1 : 1.25, high: isTouch ? 1.6 : 2 }[S.gfx] || 1;
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, pr));
+    renderer.setSize(innerWidth, innerHeight);
+    const shadows = S.gfx !== 'low', size = S.gfx === 'high' ? 2048 : 1024;
+    if (sun.shadow.map && sun.shadow.mapSize.x !== size) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    sun.shadow.mapSize.set(size, size);
+    if (renderer.shadowMap.enabled !== shadows) {
+      renderer.shadowMap.enabled = shadows; sun.castShadow = shadows;
+      scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
+    }
+  }
+  $('fps').classList.toggle('hide', !(S.fps && playing));
+  document.documentElement.style.setProperty('--bs', { small: 0.85, normal: 1, large: 1.15 }[S.btnSize] || 1);
+  $('tFire2').classList.toggle('hide', !isTouch || !S.leftFire);
+  if (net && net.w) net.w.setDifficulty(S.difficulty);
+}
+
+// ---------- Gyroscope aim ----------
+let gyroLast = 0, gyroSeen = false;
+function enableGyro() {
+  gyroSeen = false;
+  const msg = t => { const m = $('gyroMsg'); if (m) m.textContent = t; };
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      DeviceMotionEvent.requestPermission().then(r => { if (r !== 'granted') { S.gyro = false; saveSettings(); renderSettings(); msg('Motion permission was not given.'); } }).catch(() => {});
+    }
+  } catch (e) {}
+  setTimeout(() => { if (S.gyro && !gyroSeen) msg('No gyroscope data from this device.'); }, 1500);
+}
+addEventListener('devicemotion', e => {
+  const r = e.rotationRate;
+  if (!r || r.alpha == null) return;
+  gyroSeen = true;
+  const now = performance.now(), dt = gyroLast ? Math.min(0.05, (now - gyroLast) / 1000) : 0;
+  gyroLast = now;
+  if (!S.gyro || !playing || settingsOpen || me.dead || !dt) return;
+  const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  let yr, pr;
+  if (ang === 90) { yr = r.beta; pr = -r.gamma; }
+  else if (ang === 270 || ang === -90) { yr = -r.beta; pr = r.gamma; }
+  else { yr = r.gamma; pr = r.beta; }
+  const k = Math.PI / 180 * dt * S.gyroSens;
+  me.yaw += yr * k;
+  me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch + pr * k * (S.invertY ? -1 : 1)));
+});
+applySettings();
 
 // Offline support and app install (PWA)
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

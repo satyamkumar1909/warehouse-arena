@@ -65,6 +65,13 @@
     B(-27, 14, 4, 1.2, 1.2, 'barrier'), B(27, -14, 4, 1.2, 1.2, 'barrier')
   ];
 
+  // Bot difficulty presets
+  const DIFFICULTY = {
+    easy:   { spread: 0.22, reactMin: 750, reactRand: 650, fireMult: 2.6, dmgMult: 0.55, turn: 2.8, sight: 30 },
+    normal: { spread: 0.15, reactMin: 520, reactRand: 520, fireMult: 2.1, dmgMult: 0.8,  turn: 3.6, sight: 34 },
+    hard:   { spread: 0.09, reactMin: 300, reactRand: 350, fireMult: 1.6, dmgMult: 1.0,  turn: 5.0, sight: 40 }
+  };
+
   const SPAWNS = [
     [-28, -12], [28, 12], [-28, 12], [28, -12], [-12, -28], [12, 28],
     [12, -28], [-12, 28], [-9, 0], [9, 0], [0, -29], [0, 29]
@@ -185,7 +192,9 @@
 
   // ---------- World simulation ----------
   class World {
-    constructor() {
+    constructor(opts) {
+      opts = opts || {};
+      this.setDifficulty(opts.difficulty || 'normal');
       this.players = {};
       this.events = [];
       this.now = 0;
@@ -193,6 +202,11 @@
       this.matchEnd = C.MATCH_MS;
       this.colorIdx = 0;
       this.botCount = 0;
+    }
+
+    setDifficulty(d) {
+      this.difficulty = DIFFICULTY[d] ? d : 'normal';
+      this.diff = DIFFICULTY[this.difficulty];
     }
 
     addPlayer(id, name, bot) {
@@ -274,7 +288,8 @@
     }
 
     damage(v, a, zone) {
-      const dmg = zone === 'head' ? C.DMG_HEAD : zone === 'legs' ? C.DMG_LEGS : C.DMG_BODY;
+      let dmg = zone === 'head' ? C.DMG_HEAD : zone === 'legs' ? C.DMG_LEGS : C.DMG_BODY;
+      if (a.bot) dmg = Math.round(dmg * this.diff.dmgMult);
       v.hp -= dmg;
       this.events.push({ t: 'hit', v: v.id, a: a.id, dmg, head: zone === 'head' });
       if (v.ai) v.ai.hurtBy = a.id;
@@ -325,7 +340,7 @@
       // Look for the nearest visible enemy a few times per second
       if (now >= ai.think) {
         ai.think = now + 250;
-        let best = null, bestD = 38;
+        let best = null, bestD = this.diff.sight;
         for (const id in this.players) {
           const q = this.players[id];
           if (q === p || q.dead) continue;
@@ -333,7 +348,7 @@
           const pref = q.id === ai.hurtBy ? dd - 10 : dd;
           if (pref < bestD && this.canSee(p, q)) { bestD = pref; best = q; }
         }
-        if (best && (!ai.target || ai.target !== best.id)) ai.react = now + 380 + Math.random() * 420;
+        if (best && (!ai.target || ai.target !== best.id)) ai.react = now + this.diff.reactMin + Math.random() * this.diff.reactRand;
         ai.target = best ? best.id : null;
       }
       const tgt = ai.target && this.players[ai.target];
@@ -342,15 +357,16 @@
       if (tgt && !tgt.dead) {
         const dx = tgt.x - p.x, dz = tgt.z - p.z, dist = Math.hypot(dx, dz);
         const want = Math.atan2(-dx, -dz), diff = angDiff(want, p.yaw);
-        inp.yaw = p.yaw + Math.max(-4.5 * dt, Math.min(4.5 * dt, diff));
+        const tr = this.diff.turn;
+        inp.yaw = p.yaw + Math.max(-tr * dt, Math.min(tr * dt, diff));
         const wantPitch = Math.atan2((tgt.y + 1.2) - (p.y + C.EYE), dist);
         p.pitch += (wantPitch - p.pitch) * Math.min(1, dt * 6);
         if (now >= ai.strafeT) { ai.strafe = Math.random() < 0.5 ? -1 : 1; ai.strafeT = now + 600 + Math.random() * 900; }
         inp.s = ai.strafe * 0.8;
         inp.f = dist > 16 ? 1 : dist < 6 ? -0.6 : 0;
         if (Math.random() < 0.004) inp.jump = true;
-        if (now >= ai.react && Math.abs(diff) < 0.15 && now - p.lastShot > C.FIRE_MS * 1.7) {
-          const spread = 0.11 + (dist > 20 ? 0.04 : 0) + (p.mv > 0.5 ? 0.03 : 0);
+        if (now >= ai.react && Math.abs(diff) < 0.15 && now - p.lastShot > C.FIRE_MS * this.diff.fireMult) {
+          const spread = this.diff.spread + (dist > 20 ? 0.04 : 0) + (p.mv > 0.5 ? 0.03 : 0);
           const o = [p.x, p.y + C.EYE, p.z];
           const aimAt = [tgt.x, tgt.y + 1.1, tgt.z];
           const d = norm([aimAt[0] - o[0] + (Math.random() - 0.5) * spread * dist, aimAt[1] - o[1] + (Math.random() - 0.5) * spread * dist, aimAt[2] - o[2] + (Math.random() - 0.5) * spread * dist]);
@@ -386,6 +402,6 @@
     takeEvents() { const e = this.events; this.events = []; return e; }
   }
 
-  const API = { C, MAP, SPAWNS, WAYPOINTS, World, move, groundAt, rayWorld, rayPlayers, rayBox, norm, dirFromAngles, angDiff };
+  const API = { C, DIFFICULTY, MAP, SPAWNS, WAYPOINTS, World, move, groundAt, rayWorld, rayPlayers, rayBox, norm, dirFromAngles, angDiff };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Arena = API;
 })(typeof self !== 'undefined' ? self : this);

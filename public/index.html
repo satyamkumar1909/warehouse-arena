@@ -195,6 +195,7 @@ window.WA_SERVER = '';
 <script src="SkeletonUtils.js"></script>
 <script src="character.js"></script>
 <script src="shared.js"></script>
+<script src="fx.js"></script>
 <script>
 {
 const A = window.Arena, C = A.C;
@@ -335,7 +336,7 @@ const flashMat = new THREE.SpriteMaterial({ map: canvasTex(64, 64, (g) => { cons
 
 function makeChar(color, name, showTag, skin) {
   const ch = AnimeChar.build(skin);
-  const flash = new THREE.Sprite(flashMat); flash.scale.set(0.55, 0.55, 1); flash.position.copy(ch.muzzle); flash.visible = false; ch.body.add(flash);
+  const flash = new THREE.Sprite(flashMat.clone()); flash.scale.set(0.55, 0.55, 1); flash.position.copy(ch.muzzle); flash.visible = false; ch.body.add(flash);
   if (showTag) {
     ch.root.add(nameTag(name, color));
     // Health bar above the name tag, shown once the player has taken damage
@@ -359,45 +360,11 @@ function setHpBar(ch, hp, dead) {
   g.fillStyle = hp > 50 ? '#4fd16b' : hp > 25 ? '#f2c230' : '#ff5a4a'; g.fillRect(2, 2, 124 * Math.max(0, hp) / 100, 12);
   h.tex.needsUpdate = true;
 }
-function disposeChar(ch) { scene.remove(ch.root); ch.root.traverse(o => { if (o.isSprite && o.material.map && o.material !== flashMat) { o.material.map.dispose(); o.material.dispose(); } }); }
+function disposeChar(ch) { scene.remove(ch.root); ch.root.traverse(o => { if (o.isSprite && o.material.map && o.material.map !== flashMat.map) { o.material.map.dispose(); o.material.dispose(); } }); }
 
-// ---------- Effects ----------
-const fx = [];
-const tracerMat = new THREE.LineBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.9 });
-const sparkGeo = new THREE.SphereGeometry(0.07, 6, 4), sparkMat = new THREE.MeshBasicMaterial({ color: '#ffd27a' }), bloodMat = new THREE.MeshBasicMaterial({ color: '#c0262d' });
-function tracer(o, e, hit) {
-  const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...o), new THREE.Vector3(...e)]);
-  const line = new THREE.Line(geo, tracerMat); scene.add(line); fx.push({ o: line, t: 0.06 });
-  const s = new THREE.Mesh(sparkGeo, hit ? bloodMat : sparkMat); s.position.set(...e); scene.add(s); fx.push({ o: s, t: 0.12, shared: true });
-}
-function updateFx(dt) {
-  for (let i = fx.length - 1; i >= 0; i--) {
-    const f = fx[i]; f.t -= dt;
-    if (f.t <= 0) { scene.remove(f.o); if (!f.shared) f.o.geometry.dispose(); fx.splice(i, 1); }
-  }
-}
-
-// ---------- Sound ----------
-let ac = null, noiseBuf = null;
-function audio() {
-  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.25, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3); } catch (e) {} }
-  if (ac && ac.state === 'suspended') ac.resume();
-  return ac;
-}
-function gunSound(vol) {
-  if (!ac || vol < 0.02 || S.volume <= 0) return;
-  const s = ac.createBufferSource(); s.buffer = noiseBuf;
-  const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900 + vol * 2200;
-  const g = ac.createGain(); g.gain.value = 0.5 * vol * (S.volume / 100);
-  s.connect(f); f.connect(g); g.connect(ac.destination); s.start();
-}
-function tick(freq, dur, vol) {
-  if (!ac || S.volume <= 0) return;
-  vol *= S.volume / 100;
-  const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = freq; o.type = 'square';
-  g.gain.setValueAtTime(vol, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
-  o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
-}
+// ---------- Sound and bullet effects (fx.js) ----------
+const FX = WAFX.createFx({ scene, camera, A, volume: () => S.volume });
+const audio = () => FX.audio();
 
 // ---------- Networking: online (WebSocket) or local (vs bots) ----------
 class LocalNet {
@@ -454,6 +421,7 @@ const handlers = {
       const [id, name, x, y, z, yaw, pitch, hp, kills, deaths, dead, bot, color, ammo, rel, mv, skin] = a;
       seen[id] = 1; names[id] = name;
       if (id === myId) {
+        if (rel && !me.reloading) FX.reloadSound();
         me.hp = hp; me.kills = kills; me.deaths = deaths; me.ammo = ammo; me.reloading = !!rel; me.color = color; me.name = name;
         if (dead && !me.dead) respawnAt = performance.now() + C.RESPAWN_MS;
         me.dead = !!dead;
@@ -474,17 +442,15 @@ const handlers = {
         if (e.f === myId) continue; // own tracer already drawn locally
         const o = others[e.f];
         const from = o ? muzzle(o.ch) : e.o;
-        tracer(from, e.e, e.h);
-        if (o) { o.ch.flash.visible = true; o.ch.flashT = 0.05; }
-        const dist = Math.hypot(e.o[0] - me.x, e.o[2] - me.z);
-        gunSound(Math.max(0, 1 - dist / 60) * 0.8);
+        FX.shot(from, e.e, e.h, false, e.o, me.dead ? null : [me.x, me.y + C.EYE, me.z]);
+        if (o) { o.ch.flash.visible = true; o.ch.flashT = 0.05; o.ch.flash.material.rotation = Math.random() * 6; }
       } else if (e.t === 'hit') {
-        if (e.v === myId) { flashDamage(); }
+        if (e.v === myId) { flashDamage(); FX.hurt(); FX.shake(0.06); }
         if (e.a === myId) { hitMarker(e.head); dmgNumber(e.dmg, e.head); }
       } else if (e.t === 'kill') {
         addFeed(e);
         if (e.v === myId) { killerName = names[e.k] || 'someone'; respawnAt = performance.now() + C.RESPAWN_MS; }
-        if (e.k === myId) popup(e.head ? 'HEADSHOT KILL' : '+1 KILL');
+        if (e.k === myId) { popup(e.head ? 'HEADSHOT KILL' : '+1 KILL'); FX.killConfirm(); }
       } else if (e.t === 'spawn') {
         if (e.id === myId) { Object.assign(me, { x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: 0, vy: 0, dead: false }); }
         else if (others[e.id]) { Object.assign(others[e.id], { rx: e.x, ry: e.y, rz: e.z, ryaw: e.yaw }); if (others[e.id].d) { others[e.id].d.dead = false; others[e.id].d.x = e.x; others[e.id].d.z = e.z; } }
@@ -513,7 +479,7 @@ function addFeed(e) {
 let popT = 0;
 function popup(t) { $('popup').textContent = t; $('popup').style.opacity = 1; clearTimeout(popT); popT = setTimeout(() => $('popup').style.opacity = 0, 1300); }
 let hmT = 0;
-function hitMarker(head) { const h = $('hitm'); h.style.color = head ? '#ff4d4d' : '#fff'; h.style.opacity = 1; clearTimeout(hmT); hmT = setTimeout(() => h.style.opacity = 0, 140); tick(head ? 1400 : 1000, 0.05, 0.05); }
+function hitMarker(head) { const h = $('hitm'); h.style.color = head ? '#ff4d4d' : '#fff'; h.style.opacity = 1; clearTimeout(hmT); hmT = setTimeout(() => h.style.opacity = 0, 140); FX.hitConfirm(head); }
 function dmgNumber(n, head) {
   const el = document.createElement('div'); el.className = 'dmgnum' + (head ? ' head' : '');
   el.textContent = n; el.style.marginLeft = (Math.random() * 40 - 20) + 'px';
@@ -673,7 +639,7 @@ function crosshairTarget() {
   return { co, cd, ps, t: hp ? hp.t : tw, hp };
 }
 function aimAndShoot(now) {
-  if (me.dead || me.reloading || me.ammo <= 0) { if (me.ammo <= 0 && !me.reloading && firing) net.reload(); return; }
+  if (me.dead || me.reloading || me.ammo <= 0) { if (me.ammo <= 0 && !me.reloading && firing) { FX.emptyClick(); net.reload(); } return; }
   if (now - lastShotT < C.FIRE_MS) return;
   lastShotT = now;
   const ct = crosshairTarget();
@@ -701,8 +667,14 @@ function aimAndShoot(now) {
   // local effects
   const tw2 = A.rayWorld(eye, d, 150), hp2 = A.rayPlayers(eye, d, ct.ps, null, tw2);
   const t2 = claim ? Math.hypot(target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]) : (hp2 ? hp2.t : tw2);
-  if (myChar) { tracer(muzzle(myChar), [eye[0] + d[0] * t2, eye[1] + d[1] * t2, eye[2] + d[2] * t2], !!(claim || hp2)); myChar.flash.visible = true; myChar.flashT = 0.05; }
-  gunSound(1); recoil += 0.006;
+  const mz = myChar ? muzzle(myChar) : eye;
+  FX.shot(mz, [eye[0] + d[0] * t2, eye[1] + d[1] * t2, eye[2] + d[2] * t2], !!(claim || hp2), true);
+  if (myChar) {
+    myChar.flash.visible = true; myChar.flashT = 0.05; myChar.flash.material.rotation = Math.random() * 6;
+    const cy = Math.cos(me.yaw), sy = Math.sin(me.yaw);
+    FX.ejectShell([mz[0] + sy * 0.55 + cy * 0.08, mz[1] - 0.05, mz[2] + cy * 0.55 - sy * 0.08], [cy, 0, -sy]);
+  }
+  recoil += 0.006;
 }
 
 function updateCamera(dt) {
@@ -718,11 +690,15 @@ function updateCamera(dt) {
   if (myChar) myChar.root.visible = dist > 1.3; // hide own body when the camera is pushed against a wall
   if (camera.position.y < 0.3) camera.position.y = 0.3;
   camera.lookAt(camera.position.clone().add(fwd));
+  const sh = FX.shakeOffset(); camera.rotation.x += sh[0]; camera.rotation.y += sh[1];
 }
 
 function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch) {
   ch.root.position.set(x, y, z); ch.root.rotation.y = yaw;
+  const prevStep = Math.floor(ch.phase / Math.PI);
   ch.phase += dt * 10 * mv;
+  if (!dead && mv > 0.15 && Math.floor(ch.phase / Math.PI) !== prevStep && Math.abs(y - (ch.lastY ?? y)) < 0.05) FX.footstep([x, y, z], ch === myChar);
+  ch.lastY = y;
   const sw = Math.sin(ch.phase) * 0.7 * mv;
   if (ch.legs.length) { ch.legs[0].rotation.x = sw; ch.legs[1].rotation.x = -sw; }
   const tz = dead ? 1.5 : 0;
@@ -774,7 +750,7 @@ function frame(now) {
     camera.position.set(Math.sin(a) * 34, 16, Math.cos(a) * 34);
     camera.lookAt(0, 2, 0);
   }
-  updateFx(dt);
+  FX.update(dt);
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

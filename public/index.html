@@ -99,6 +99,15 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 #pMsg{font-size:14px;margin-top:6px;color:#ffc629;min-height:0}
 #pMsg.lvup{font-weight:700;font-size:16px;text-align:center;animation:lvup .8s ease 2}
 @keyframes lvup{50%{transform:scale(1.08)}}
+/* Google sign-in */
+#gRow{margin-top:10px}
+.gBtn{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;min-height:40px;border:0;border-radius:6px;background:#fff;color:#1f1f1f;font:600 15px system-ui,sans-serif;cursor:pointer}
+.gIcon{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font:700 14px system-ui,sans-serif;color:#fff;background:conic-gradient(#ea4335 0 25%,#fbbc05 0 50%,#34a853 0 75%,#4285f4 0)}
+#gLinked{display:flex;align-items:center;gap:8px;font-size:13px;color:#9fe59f}
+#gLinked.hide{display:none}
+#gWait{font-size:13px;color:#c9ccd2;background:rgba(66,133,244,.15);border:1px solid rgba(66,133,244,.4);border-radius:6px;padding:8px 10px;margin:-4px 0 10px;text-align:center}
+.gSmall{border:0;background:none;color:#9aa0a8;font:13px system-ui,sans-serif;padding:6px 0 10px;cursor:pointer;width:100%}
+.gSmall b{color:#8ab4f8}
 /* Update screen */
 #upd{position:fixed;inset:0;z-index:100;background:#000;transition:opacity .5s}
 #upd.gone{opacity:0;pointer-events:none}
@@ -188,7 +197,7 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
   var $u = function (id) { return document.getElementById(id); };
   var t0 = Date.now(), shown = 0, target = 0, finished = false;
   function set(p, text) { target = Math.max(target, p); if (text) $u('updText').textContent = text; }
-  (function anim() { shown += (target - shown) * 0.15; $u('updFill').style.width = shown.toFixed(1) + '%'; if (!finished || shown < 99.5) requestAnimationFrame(anim); })();
+  (function anim() { var f = $u('updFill'); if (!f) return; shown += (target - shown) * 0.15; f.style.width = shown.toFixed(1) + '%'; if (!finished || shown < 99.5) requestAnimationFrame(anim); })();
   function done(text, reload) {
     set(100, text);
     var wait = Math.max(600, 2200 - (Date.now() - t0)); // let the intro play for a moment
@@ -289,8 +298,14 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
         <div class="pBtns"><button type="button" class="btn y" id="pSave">Save</button><button type="button" class="btn g" id="pCancel">Cancel</button></div>
         <div class="pNote" id="pNote">Name can be changed once a day.</div>
       </div>
+      <div id="gRow">
+        <button type="button" class="gBtn" id="gLink"><span class="gIcon">G</span>Link with Google</button>
+        <div id="gLinked" class="hide"><span class="gIcon">G</span>Linked: <span id="gEmail"></span></div>
+      </div>
       <div id="pMsg"></div>
     </div>
+    <div id="gWait" class="hide">Finish signing in with Google in the browser, then come back here.<br><button type="button" class="gSmall" id="gCancel">Cancel</button></div>
+    <button type="button" class="gSmall hide" id="gLogin">Have an ID on another phone? <b>Login with Google</b></button>
     <div id="guestName">
       <label for="name">Your name</label>
       <input id="name" maxlength="14" autocomplete="off" placeholder="Player">
@@ -440,25 +455,76 @@ function showProfile(p) {
   $('pXp').style.width = (max ? 100 : Math.min(100, p.levelXp / p.levelNeed * 100)).toFixed(1) + '%';
   $('pXpText').textContent = max ? 'MAX LEVEL' : `${p.levelXp} / ${p.levelNeed} XP`;
   $('pToday').textContent = p.todayXp >= p.dailyCap ? 'Daily XP limit reached' : `Today ${p.todayXp} / ${p.dailyCap} XP`;
+  $('gLink').classList.toggle('hide', !!p.google);
+  $('gLinked').classList.toggle('hide', !p.google);
+  $('gEmail').textContent = p.google || '';
+  $('gLogin').classList.toggle('hide', !!p.google);
+  try { if (p.google) localStorage.setItem('wa-linked', '1'); } catch (e) {}
 }
+function saveAcct() { try { ACCT ? localStorage.setItem('wa-acct', JSON.stringify(ACCT)) : localStorage.removeItem('wa-acct'); } catch (e) {} }
+// ---------- Google sign-in ----------
+// The sign-in page opens in the phone's browser (Google does not allow it inside apps),
+// and the game asks the server for the result every 2 seconds.
+let oauth = null;
+try { oauth = JSON.parse(localStorage.getItem('wa-oauth') || 'null'); } catch (e) {}
+function setOauth(o) { oauth = o; try { o ? localStorage.setItem('wa-oauth', JSON.stringify(o)) : localStorage.removeItem('wa-oauth'); } catch (e) {} $('gWait').classList.toggle('hide', !o); }
+async function startGoogle(mode) {
+  if (mode === 'login' && PROFILE && PROFILE.xp > 0 && !PROFILE.google &&
+      !confirm(`This phone has ID ${PROFILE.id} (level ${PROFILE.level}). Logging in will switch to the ID linked to your Google account, and this one stays unlinked. Continue?`)) return;
+  profMsg('');
+  try {
+    const r = await api('/api/account/oauth/start', Object.assign({ mode }, mode === 'link' ? ACCT : {}));
+    if (!r.url) { profMsg(r.error || 'Could not start Google sign-in'); return; }
+    setOauth({ state: r.state, mode, t: Date.now() });
+    const inApp = /[?&]app=android/.test(location.search) || location.hostname === 'localhost' || /; wv\)/.test(navigator.userAgent);
+    if (inApp) location.href = r.url; // the app opens this in the phone's browser
+    else if (!window.open(r.url, '_blank')) location.href = r.url;
+    pollGoogle();
+  } catch (e) { profMsg('Could not reach the server. Try again.'); }
+}
+let pollTimer = 0;
+async function pollGoogle() {
+  clearTimeout(pollTimer);
+  if (!oauth) return;
+  if (Date.now() - oauth.t > 15 * 60e3) { setOauth(null); return; }
+  try {
+    const r = await api('/api/account/oauth/result', { state: oauth.state });
+    if (r.pending) { pollTimer = setTimeout(pollGoogle, 2000); return; }
+    const mode = oauth.mode; setOauth(null);
+    if (r.error) { if (PROFILE) profMsg(r.error); else alert(r.error); return; }
+    if (r.token) { ACCT = { id: r.id, token: r.token }; saveAcct(); }
+    if (r.profile) { showProfile(r.profile); profMsg(mode === 'link' ? 'Linked to Google! Your ID is safe now.' : `Welcome back, ${r.profile.name}!`); }
+  } catch (e) { pollTimer = setTimeout(pollGoogle, 3000); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && oauth) pollGoogle(); });
+$('gLink').onclick = () => startGoogle('link');
+$('gLogin').onclick = () => startGoogle('login');
+$('gCancel').onclick = () => setOauth(null);
 function profMsg(text, lvup) { $('pMsg').textContent = text; $('pMsg').classList.toggle('lvup', !!lvup); }
 async function initAccount() {
   if (!canOnline || !window.fetch) return;
   try {
     if (ACCT) {
       const r = await api('/api/account/me', ACCT);
-      if (r.profile) return showProfile(r.profile);
+      if (r.profile) { showProfile(r.profile); if (oauth) { $('gWait').classList.remove('hide'); pollGoogle(); } return; }
       if (r.status !== 401) return; // server busy: keep the saved ID, try again next time
-      ACCT = null; // this ID is no longer on the server
+      ACCT = null; saveAcct(); // this ID is no longer valid on this phone
+      let linked = false; try { linked = localStorage.getItem('wa-linked') === '1'; } catch (e) {}
+      if (linked) { // signed in on another phone: offer Google login instead of making a new ID
+        try { localStorage.removeItem('wa-linked'); } catch (e) {}
+        $('gLogin').classList.remove('hide');
+        $('msg').style.color = '#ffc629'; $('msg').textContent = 'Your ID was signed in on another phone. Tap "Login with Google" to get it back here.';
+        return;
+      }
     }
     const r = await api('/api/account/create', { name: savedName, device: DEVICE });
     if (r.token && r.profile) {
-      ACCT = { id: r.profile.id, token: r.token };
-      try { localStorage.setItem('wa-acct', JSON.stringify(ACCT)); } catch (e) {}
+      ACCT = { id: r.profile.id, token: r.token }; saveAcct();
       showProfile(r.profile);
       profMsg('Your player ID is ready!');
     }
   } catch (e) { /* offline: play as guest */ }
+  finally { if (canOnline && !PROFILE) $('gLogin').classList.remove('hide'); if (oauth && !ACCT) { $('gWait').classList.remove('hide'); pollGoogle(); } }
 }
 // After a match: show the XP earned and level ups
 async function refreshProfile() {
@@ -505,21 +571,52 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; // film-like colours: bright sun, rich shadows
+renderer.toneMappingExposure = 1.1;
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#9db8d4');
-scene.fog = new THREE.Fog('#9db8d4', 45, 120);
+scene.background = new THREE.Color('#5aa2f0');
+scene.fog = new THREE.Fog('#bcdcff', 50, 140);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 200);
 
-scene.add(new THREE.HemisphereLight('#d8e6ff', '#4a3f30', 0.75));
-const sun = new THREE.DirectionalLight('#ffe3bd', 0.95);
+scene.add(new THREE.HemisphereLight('#cfe4ff', '#7a6a52', 0.85));
+const sun = new THREE.DirectionalLight('#fff0d4', 1.55);
 sun.position.set(28, 48, 18);
 sun.castShadow = true;
 sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 120 });
 sun.shadow.bias = -0.0008;
 scene.add(sun);
+
+// ---------- Sky: blue gradient dome, sun and drifting clouds (follows the camera) ----------
+const sky = new THREE.Group();
+{
+  const R = 80;
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(R, 24, 12), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: new THREE.Color('#1559d6') }, mid: { value: new THREE.Color('#4f9bf2') }, bottom: { value: new THREE.Color('#cfe7ff') } },
+    vertexShader: 'varying vec3 vp; void main(){ vp = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; varying vec3 vp; void main(){ float h = normalize(vp).y; vec3 c = h < 0.25 ? mix(bottom, mid, smoothstep(-0.05, 0.25, h)) : mix(mid, top, smoothstep(0.25, 0.9, h)); gl_FragColor = vec4(c, 1.0); }'
+  }));
+  dome.renderOrder = -10; sky.add(dome);
+  const glow = (size, stops) => { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'); const r = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2); stops.forEach(([o, col]) => r.addColorStop(o, col)); g.fillStyle = r; g.fillRect(0, 0, size, size); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; };
+  const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(128, [[0, 'rgba(255,255,255,1)'], [0.12, 'rgba(255,255,240,1)'], [0.3, 'rgba(255,245,200,.45)'], [1, 'rgba(255,240,200,0)']]), depthWrite: false, fog: false, transparent: true, toneMapped: false }));
+  sunSprite.position.set(28, 48, 18).normalize().multiplyScalar(R * 0.9); sunSprite.scale.set(34, 34, 1); sunSprite.renderOrder = -9; sky.add(sunSprite);
+  // Soft clouds made from a few overlapping puffs
+  const cc = document.createElement('canvas'); cc.width = 256; cc.height = 128; const g = cc.getContext('2d');
+  for (let i = 0; i < 14; i++) { const x = 40 + Math.random() * 176, y = 50 + Math.random() * 40, r = 22 + Math.random() * 26; const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, 'rgba(255,255,255,.95)'); rg.addColorStop(0.6, 'rgba(255,255,255,.6)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  const cloudTex = new THREE.CanvasTexture(cc); cloudTex.encoding = THREE.sRGBEncoding;
+  const cloudMat = new THREE.SpriteMaterial({ map: cloudTex, depthWrite: false, fog: false, transparent: true, opacity: 0.92, toneMapped: false });
+  sky.clouds = new THREE.Group(); sky.add(sky.clouds);
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2 + Math.random() * 0.4, el = 0.18 + Math.random() * 0.32;
+    const cl = new THREE.Sprite(cloudMat); const d = R * 0.85;
+    cl.position.set(Math.cos(a) * Math.cos(el) * d, Math.sin(el) * d, Math.sin(a) * Math.cos(el) * d);
+    const sz = 22 + Math.random() * 18; cl.scale.set(sz, sz / 2, 1); cl.renderOrder = -8; sky.clouds.add(cl);
+  }
+}
+scene.add(sky);
 
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
@@ -534,7 +631,7 @@ function canvasTex(w, h, draw) {
 }
 function noise(g, w, h, a) { for (let i = 0; i < w * h / 30; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${Math.random() * a})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } }
 const TEX = {
-  floor: canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#8d8b86'; g.fillRect(0, 0, w, h); noise(g, w, h, .12); g.strokeStyle = 'rgba(40,40,40,.35)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h); }),
+  floor: canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#8c8882'; g.fillRect(0, 0, w, h); noise(g, w, h, .1); g.strokeStyle = 'rgba(90,88,84,.45)'; g.lineWidth = 2; for (let i = 0; i <= w; i += 128) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, h); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(w, i); g.stroke(); } }),
   crate: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#a8773f'; g.fillRect(0, 0, w, h); g.strokeStyle = '#6e4a22'; g.lineWidth = 3; for (let y = 0; y < h; y += 21) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } g.lineWidth = 12; g.strokeStyle = '#8a5d2c'; g.strokeRect(6, 6, w - 12, h - 12); g.beginPath(); g.moveTo(10, 10); g.lineTo(w - 10, h - 10); g.stroke(); noise(g, w, h, .15); }),
   wall: canvasTex(256, 128, (g, w, h) => { g.fillStyle = '#b4aea3'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(70,65,60,.5)'; g.lineWidth = 2; for (let y = 0; y < h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); for (let x = (y / 32) % 2 * 32; x < w; x += 64) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 32); g.stroke(); } } noise(g, w, h, .12); }),
   shed: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#6f8592'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 16) { const gr = g.createLinearGradient(x, 0, x + 16, 0); gr.addColorStop(0, 'rgba(0,0,0,.25)'); gr.addColorStop(.5, 'rgba(255,255,255,.18)'); gr.addColorStop(1, 'rgba(0,0,0,.25)'); g.fillStyle = gr; g.fillRect(x, 0, 16, h); } noise(g, w, h, .1); }),
@@ -542,9 +639,20 @@ const TEX = {
   barrier: canvasTex(128, 64, (g, w, h) => { g.fillStyle = '#f2c230'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a1a1a'; for (let x = -h; x < w; x += 32) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 16, h); g.lineTo(x + 16 + h, 0); g.lineTo(x + h, 0); g.fill(); } })
 };
 function contTex(col) {
-  return canvasTex(256, 128, (g, w, h) => { g.fillStyle = col; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 12) { g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x, 0, 4, h); g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(x + 5, 0, 2, h); } g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, w, 6); g.fillRect(0, h - 6, w, 6); noise(g, w, h, .1); });
+  // Corrugated steel: light and dark ribs, frame at top and bottom, a little wear
+  return canvasTex(256, 128, (g, w, h) => {
+    g.fillStyle = col; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 16) {
+      const gr = g.createLinearGradient(x, 0, x + 16, 0);
+      gr.addColorStop(0, 'rgba(0,0,0,.28)'); gr.addColorStop(0.35, 'rgba(255,255,255,.16)'); gr.addColorStop(0.6, 'rgba(255,255,255,.05)'); gr.addColorStop(1, 'rgba(0,0,0,.3)');
+      g.fillStyle = gr; g.fillRect(x, 0, 16, h);
+    }
+    g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(0, 0, w, 7); g.fillRect(0, h - 7, w, 7);
+    g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(0, 7, w, 2);
+    noise(g, w, h, .07);
+  });
 }
-TEX.cont1 = contTex('#b8452e'); TEX.cont2 = contTex('#2d6aa3'); TEX.cont3 = contTex('#3f8a4a');
+TEX.cont1 = contTex('#d8352a'); TEX.cont2 = contTex('#1f63c9'); TEX.cont3 = contTex('#2f9a48');
 
 // ---------- Build the map ----------
 const floorTex = TEX.floor.clone(); floorTex.needsUpdate = true; floorTex.repeat.set(16, 16);
@@ -610,6 +718,8 @@ function nameTag(text, color) {
 }
 const flashMat = new THREE.SpriteMaterial({ map: canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 2, 32, 32, 30); r.addColorStop(0, 'rgba(255,255,220,1)'); r.addColorStop(.4, 'rgba(255,190,60,.8)'); r.addColorStop(1, 'rgba(255,120,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
 
+// Red marker over enemies' heads
+const enemyMarkMat = new THREE.SpriteMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 52; const g = c.getContext('2d'); g.fillStyle = '#ff2b2b'; g.strokeStyle = 'rgba(80,0,0,.9)'; g.lineWidth = 4; g.beginPath(); g.moveTo(4, 4); g.lineTo(60, 4); g.lineTo(32, 48); g.closePath(); g.fill(); g.stroke(); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; })(), depthTest: false, transparent: true, toneMapped: false });
 function makeChar(color, name, showTag, skin) {
   const ch = AnimeChar.build(skin);
   const flash = new THREE.Sprite(flashMat.clone()); flash.scale.set(0.4, 0.4, 1); flash.position.copy(ch.muzzle); flash.visible = false; ch.body.add(flash);
@@ -621,6 +731,7 @@ function makeChar(color, name, showTag, skin) {
     const bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
     bar.scale.set(0.9, 0.11, 1); bar.position.y = 2.68; bar.visible = false; ch.root.add(bar);
     ch.hpBar = { c, tex, bar, hp: 100 };
+    const mk = new THREE.Sprite(enemyMarkMat); mk.scale.set(0.32, 0.26, 1); mk.position.y = 2.95; ch.root.add(mk); ch.marker = mk;
   }
   scene.add(ch.root);
   return Object.assign(ch, { flash, phase: 0, flashT: 0 });
@@ -1019,6 +1130,7 @@ function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch, crouch) {
   if (!dead && ch.aimT <= 0 && moving && Math.abs(A.angDiff(ch.vh, yaw)) > 1.0) want = ch.vh;
   ch.face += A.angDiff(want, ch.face) * Math.min(1, dt * (ch.aimT > 0 ? 22 : 9));
   ch.root.position.set(x, y, z); ch.root.rotation.y = ch.face;
+  if (ch.marker) ch.marker.visible = !dead;
   pitch = (pitch || 0) * Math.max(0, Math.cos(A.angDiff(yaw, ch.face)));
   const prevStep = Math.floor(ch.phase / Math.PI);
   ch.phase += dt * 10 * mv;
@@ -1090,6 +1202,7 @@ function frame(now) {
     camera.lookAt(0, 2, 0);
   }
   FX.update(dt);
+  sky.position.copy(camera.position); sky.clouds.rotation.y += dt * 0.004;
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

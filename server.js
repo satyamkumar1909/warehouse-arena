@@ -62,7 +62,7 @@ wss.on('connection', ws => {
       id = 'p' + (nextId++);
       clients.set(ws, id);
       const name = String(m.name || 'Player').replace(/[<>&"']/g, '').trim().slice(0, 14) || 'Player';
-      world.addPlayer(id, name, false);
+      world.addPlayer(id, name, false, m.skin);
       balanceBots();
       ws.send(JSON.stringify({ t: 'welcome', id }));
       ws.send(JSON.stringify(world.snapshot()));

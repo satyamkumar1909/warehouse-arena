@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Warehouse Arena</title>
+<title>Battle Arena: Warehouse Wars</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15171a">
 <link rel="icon" href="icon-192.png">
@@ -81,6 +81,15 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 #board tr.me td{color:#ffc629}
 #board .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
 
+/* Update screen */
+#upd{position:fixed;inset:0;z-index:100;background:#000;transition:opacity .5s}
+#upd.gone{opacity:0;pointer-events:none}
+#updVid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.updShade{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.85) 0,rgba(0,0,0,.2) 35%,rgba(0,0,0,0) 60%)}
+.updBottom{position:absolute;left:50%;transform:translateX(-50%);bottom:max(18px,env(safe-area-inset-bottom));width:min(560px,82vw);text-align:center;color:#eee;font:600 15px system-ui,sans-serif;text-shadow:0 1px 3px #000}
+.updBar{height:8px;margin-top:8px;border-radius:5px;background:rgba(255,255,255,.18);overflow:hidden}
+#updFill{height:100%;width:0;border-radius:5px;background:linear-gradient(90deg,#ff7a18,#ffc629)}
+#updVer{margin-top:6px;font-size:11px;opacity:.55;min-height:13px}
 /* Touch controls */
 #touch{position:fixed;inset:0;z-index:6}
 .tbtn{position:absolute;border-radius:50%;transform:scale(var(--bs,1));background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.45);color:#fff;display:flex;align-items:center;justify-content:center;font:700 14px Rajdhani,sans-serif;pointer-events:none}
@@ -145,9 +154,106 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 </style>
 </head>
 <body>
+<!-- "Checking for update" screen: shown first, downloads new game files when the server has a new version -->
+<div id="upd">
+  <video id="updVid" src="intro.mp4" poster="intro.jpg" autoplay muted loop playsinline preload="auto"></video>
+  <div class="updShade"></div>
+  <div class="updBottom">
+    <div id="updText">Checking for update...</div>
+    <div class="updBar"><div id="updFill"></div></div>
+    <div id="updVer"></div>
+  </div>
+</div>
+<script>
+// Update check. Runs before the rest of the game loads.
+(function () {
+  var $u = function (id) { return document.getElementById(id); };
+  var t0 = Date.now(), shown = 0, target = 0, finished = false;
+  function set(p, text) { target = Math.max(target, p); if (text) $u('updText').textContent = text; }
+  (function anim() { shown += (target - shown) * 0.15; $u('updFill').style.width = shown.toFixed(1) + '%'; if (!finished || shown < 99.5) requestAnimationFrame(anim); })();
+  function done(text, reload) {
+    set(100, text);
+    var wait = Math.max(600, 2200 - (Date.now() - t0)); // let the intro play for a moment
+    setTimeout(function () {
+      finished = true;
+      if (reload) { location.reload(); return; }
+      $u('upd').classList.add('gone');
+      setTimeout(function () { var v = $u('updVid'); if (v) v.pause(); $u('upd').remove(); }, 600);
+    }, wait);
+  }
+  var local = location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === 'appassets.androidplatform.net';
+  if (local || !window.fetch) { done('Offline mode'); return; }
+  set(25, 'Checking for update...');
+  var ctl = window.AbortController ? new AbortController() : null;
+  var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 9000);
+  fetch('/version.json?t=' + Date.now(), { cache: 'no-store', signal: ctl && ctl.signal })
+    .then(function (r) { return r.json(); })
+    .then(function (info) {
+      clearTimeout(timer);
+      var cur = ''; try { cur = localStorage.getItem('wa-ver') || ''; } catch (e) {}
+      $u('updVer').textContent = 'Version ' + info.version;
+      if (!window.caches) { done('Game is up to date'); return; }
+      return caches.has('wa-' + info.version).then(function (have) {
+        if (cur === info.version && have) { set(60); done('Game is up to date'); return; }
+        // New version: keep files that did not change, download only the changed ones (with progress)
+        var NEW = 'wa-' + info.version, OLD = 'wa-' + cur, oldHashes = {}, mb = function (b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; };
+        var label = cur ? 'Downloading update' : 'Downloading game data';
+        return (cur ? caches.open(OLD).then(function (c) { return c.match('/__files').then(function (r) { return r ? r.json() : {}; }).then(function (h) { oldHashes = h || {}; return c; }); }) : Promise.resolve(null))
+          .then(function (oldCache) {
+            return caches.open(NEW).then(function (cache) {
+              var need = [], keep = [];
+              info.files.forEach(function (f) { (oldCache && f.hash && oldHashes[f.name] === f.hash ? keep : need).push(f); });
+              var total = need.reduce(function (a, f) { return a + f.size; }, 0) || 1, got = 0;
+              set(30, label + '... 0 / ' + mb(total));
+              // Copy unchanged files from the old version
+              return Promise.all(keep.map(function (f) {
+                return oldCache.match('/' + f.name).then(function (r) { if (r) return cache.put('/' + f.name, r); need.push(f); total += f.size; });
+              })).then(function () {
+                var i = 0;
+                function next() {
+                  if (i >= need.length) return;
+                  var f = need[i++];
+                  return fetch('/' + f.name + '?v=' + info.version, { cache: 'no-store' }).then(function (res) {
+                    if (!res.ok) throw new Error('download failed');
+                    var type = res.headers.get('Content-Type') || '';
+                    var reader = res.body && res.body.getReader ? res.body.getReader() : null;
+                    var chunks = [];
+                    function pump() {
+                      if (!reader) return res.arrayBuffer().then(function (b) { chunks.push(b); got += b.byteLength; });
+                      return reader.read().then(function (r) {
+                        if (r.done) return;
+                        chunks.push(r.value); got += r.value.length;
+                        set(30 + 68 * got / total, label + '... ' + mb(got) + ' / ' + mb(total));
+                        return pump();
+                      });
+                    }
+                    return pump().then(function () {
+                      return cache.put('/' + f.name, new Response(new Blob(chunks, { type: type }), { headers: { 'Content-Type': type } }));
+                    });
+                  }).then(next);
+                }
+                return next();
+              }).then(function () {
+                var h = {}; info.files.forEach(function (f) { h[f.name] = f.hash; });
+                return cache.put('/__files', new Response(JSON.stringify(h), { headers: { 'Content-Type': 'application/json' } }));
+              });
+            });
+          }).then(function () {
+            // Remove every other cache (old versions and loose copies)
+            return caches.keys().then(function (keys) { return Promise.all(keys.filter(function (k) { return k !== NEW; }).map(function (k) { return caches.delete(k); })); });
+          }).then(function () {
+          try { localStorage.setItem('wa-ver', info.version); } catch (e) {}
+          // An older version was running: restart once so the new files are used
+          done('Update installed', !!cur);
+          });
+      });
+    })
+    .catch(function () { clearTimeout(timer); done('Could not check for update'); });
+})();
+</script>
 <div id="menu">
   <div class="card">
-    <h1 class="stencil">WAREHOUSE<span>ARENA</span></h1>
+    <h1 class="stencil">BATTLE ARENA<span>WAREHOUSE WARS</span></h1>
     <p>Free for all in a 3D warehouse. First to 25 kills wins the round.</p>
     <label for="name">Your name</label>
     <input id="name" maxlength="14" autocomplete="off" placeholder="Player">

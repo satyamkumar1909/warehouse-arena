@@ -1,24 +1,29 @@
-// Service worker: caches the game so "Play vs Bots" works offline.
-const CACHE = 'warehouse-arena-v12';
-const FILES = ['./', 'index.html', 'shared.js', 'fx.js', 'GLTFLoader.js', 'SkeletonUtils.js', 'character.js', 'swat.glb', 'm4.glb', 'three.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'maskable-512.png'];
+// Service worker for Battle Arena: Warehouse Wars.
+// - Game files come from the phone's cache first (fast start, works offline).
+//   The "Checking for update" screen in index.html downloads new files into the cache
+//   whenever the server has a new version, and clears the old ones.
+// - The page itself (index.html) is always fetched fresh when online.
+const RUNTIME = 'wa-runtime';
+const SKIP = /^\/(api\/|admin|version\.json|health|ws)/;
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
-});
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
-});
-
-// Network first (so updates show up), cache as fallback when offline
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request).then(res => {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin || SKIP.test(url.pathname) || url.searchParams.has('v')) return; // ?v= : update downloads go straight to the network
+  const isPage = req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html');
+  if (isPage) {
+    // Network first, cached copy when offline
+    e.respondWith(fetch(req).then(res => {
+      if (res.ok) { const copy = res.clone(); caches.open(RUNTIME).then(c => c.put('/', copy)); }
       return res;
-    }).catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
-  );
+    }).catch(() => caches.match('/').then(r => r || Response.error())));
+    return;
+  }
+  // Cache first for game files
+  e.respondWith(caches.match(url.pathname, { ignoreSearch: true }).then(hit => hit || fetch(req).then(res => {
+    if (res.status === 200) { const copy = res.clone(); caches.open(RUNTIME).then(c => c.put(url.pathname, copy)); }
+    return res;
+  })));
 });

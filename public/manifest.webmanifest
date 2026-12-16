@@ -1,6 +1,6 @@
 {
-  "name": "Warehouse Arena",
-  "short_name": "Warehouse Arena",
+  "name": "Battle Arena: Warehouse Wars",
+  "short_name": "Battle Arena",
   "description": "3D free-for-all arena shooter in a warehouse. Play online or against bots.",
   "id": "/",
   "start_url": "/",

@@ -1,36 +1,100 @@
 // Warehouse Arena - online multiplayer server
 // Serves the game from ./public and runs the match over WebSocket at /ws.
 // Empty slots are filled with bots, so the match always has MAX_PLAYERS.
+// Player tracking: every session is stored (Postgres via DATABASE_URL, or memory) and shown at /admin.
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const A = require('./public/shared.js');
+const { createStore, clampInt, cleanText } = require('./db.js');
 
 const PORT = process.env.PORT || 3000;
 const TICK_HZ = 30;      // simulation rate
 const SNAP_HZ = 20;      // network update rate
 const PUBLIC = path.join(__dirname, 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.glb': 'model/gltf-binary' };
 
-// ---------- Static file server ----------
-const server = http.createServer((req, res) => {
-  const url = decodeURIComponent((req.url || '/').split('?')[0]);
-  if (url === '/health') { res.writeHead(200); return res.end('ok'); }
-  // Android app link verification (removes the address bar in the PWABuilder APK).
-  // Paste the content of assetlinks.json from PWABuilder into the ASSETLINKS_JSON environment variable.
-  if (url === '/.well-known/assetlinks.json' && process.env.ASSETLINKS_JSON) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(process.env.ASSETLINKS_JSON);
-  }
-  const file = path.join(PUBLIC, url === '/' ? 'index.html' : url);
-  if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
-  fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-    res.end(data);
+let store = null;
+const live = new Map(); // player id -> { sid, pid, name, device, started, kills, deaths, headshots }
+
+// ---------- Helpers ----------
+function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); }
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
   });
+}
+function adminOk(req) {
+  if (!ADMIN_PASSWORD) return false;
+  const given = Buffer.from(String(req.headers['x-admin-key'] || ''));
+  const want = Buffer.from(ADMIN_PASSWORD);
+  return given.length === want.length && crypto.timingSafeEqual(given, want);
+}
+const cleanPid = v => /^[a-z0-9-]{8,40}$/i.test(String(v || '')) ? String(v) : null;
+const cleanDevice = v => cleanText(v, 24) || 'Unknown';
+const reportLimit = new Map(); // pid -> last report time
+
+// ---------- HTTP: game files, admin page and API ----------
+const server = http.createServer(async (req, res) => {
+  const url = decodeURIComponent((req.url || '/').split('?')[0]);
+  try {
+    if (url === '/health') { res.writeHead(200); return res.end('ok'); }
+    // Android app link verification (removes the address bar in the PWABuilder APK).
+    if (url === '/.well-known/assetlinks.json' && process.env.ASSETLINKS_JSON) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(process.env.ASSETLINKS_JSON);
+    }
+    // A finished "Play vs Bots" session, sent by the game
+    if (url === '/api/report' && req.method === 'POST') {
+      const m = JSON.parse(await readBody(req, 2048));
+      const pid = cleanPid(m.pid);
+      if (!pid || !store) return json(res, 400, { ok: false });
+      const nowMs = Date.now();
+      if (nowMs - (reportLimit.get(pid) || 0) < 20000) return json(res, 429, { ok: false });
+      reportLimit.set(pid, nowMs);
+      const seconds = clampInt(m.seconds, 0, 6 * 3600);
+      if (seconds < 5) return json(res, 200, { ok: true });
+      await store.report({ pid, name: cleanText(m.name, 14) || 'Player', device: cleanDevice(m.device), mode: 'bots',
+        started: new Date(nowMs - seconds * 1000), ended: new Date(nowMs), seconds,
+        kills: clampInt(m.kills, 0, 5000), deaths: clampInt(m.deaths, 0, 5000), headshots: clampInt(m.headshots, 0, 5000) });
+      return json(res, 200, { ok: true });
+    }
+    // Admin
+    if (url === '/admin' || url === '/admin/') {
+      return fs.readFile(path.join(__dirname, 'admin.html'), (err, data) => {
+        if (err) { res.writeHead(404); return res.end('Not found'); }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }); res.end(data);
+      });
+    }
+    if (url === '/api/admin/stats') {
+      if (!ADMIN_PASSWORD) return json(res, 503, { error: 'ADMIN_PASSWORD is not set on the server' });
+      if (!adminOk(req)) return json(res, 401, { error: 'Wrong password' });
+      const st = store ? await store.stats() : {};
+      const nowMs = Date.now();
+      st.online = [...live.values()].map(s => ({ name: s.name, pid: s.pid, device: s.device, seconds: Math.round((nowMs - s.started) / 1000), kills: s.kills, deaths: s.deaths }));
+      st.storage = store ? store.kind : 'starting';
+      st.serverTime = new Date().toISOString();
+      return json(res, 200, st);
+    }
+    // Game files
+    const file = path.join(PUBLIC, url === '/' ? 'index.html' : url);
+    if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(404); return res.end('Not found'); }
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      res.end(data);
+    });
+  } catch (e) {
+    console.error('HTTP error:', e.message);
+    if (!res.headersSent) json(res, 500, { error: 'Server error' });
+  }
 });
 
 // ---------- Match ----------
@@ -50,6 +114,22 @@ function balanceBots() {
 }
 balanceBots();
 
+async function sessionStart(id, pid, name, device) {
+  const s = { sid: null, pid, name, device, started: Date.now(), kills: 0, deaths: 0, headshots: 0 };
+  live.set(id, s);
+  try { if (store) s.sid = await store.start({ pid, name, device, mode: 'online', started: new Date(s.started) }); }
+  catch (e) { console.error('Tracking start failed:', e.message); }
+}
+async function sessionEnd(id) {
+  const s = live.get(id); if (!s) return;
+  live.delete(id);
+  const ended = Date.now();
+  const rec = { pid: s.pid, name: s.name, device: s.device, mode: 'online', started: new Date(s.started), ended: new Date(ended),
+    seconds: Math.round((ended - s.started) / 1000), kills: s.kills, deaths: s.deaths, headshots: s.headshots };
+  try { if (store) { if (s.sid != null) await store.end(s.sid, rec); else await store.report(rec); } }
+  catch (e) { console.error('Tracking end failed:', e.message); }
+}
+
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
 
 wss.on('connection', ws => {
@@ -64,6 +144,7 @@ wss.on('connection', ws => {
       const name = String(m.name || 'Player').replace(/[<>&"']/g, '').trim().slice(0, 14) || 'Player';
       world.addPlayer(id, name, false, m.skin);
       balanceBots();
+      sessionStart(id, cleanPid(m.pid) || 'anon-' + crypto.randomBytes(6).toString('hex'), name, cleanDevice(m.device));
       ws.send(JSON.stringify({ t: 'welcome', id }));
       ws.send(JSON.stringify(world.snapshot()));
       console.log(`${name} joined (${humans()} online)`);
@@ -79,6 +160,7 @@ wss.on('connection', ws => {
       world.removePlayer(id);
       clients.delete(ws);
       balanceBots();
+      sessionEnd(id);
       console.log(`${id} left (${humans()} online)`);
     }
   });
@@ -97,9 +179,24 @@ setInterval(() => {
   last = now;
   world.step(dt);
   const ev = world.takeEvents();
+  for (const e of ev) { // count kills / deaths / headshots for tracked humans
+    if (e.t !== 'kill') continue;
+    const k = live.get(e.k), v = live.get(e.v);
+    if (k) { k.kills++; if (e.head) k.headshots++; }
+    if (v) v.deaths++;
+  }
   if (ev.length) broadcast({ t: 'ev', e: ev });
   snapAcc += dt;
   if (snapAcc >= 1 / SNAP_HZ) { snapAcc = 0; broadcast(world.snapshot()); }
 }, 1000 / TICK_HZ);
 
+// Save open sessions when Render stops or restarts the server
+async function shutdown() {
+  await Promise.all([...live.keys()].map(sessionEnd));
+  process.exit(0);
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+
+createStore().then(s => { store = s; });
 server.listen(PORT, () => console.log(`Warehouse Arena running on http://localhost:${PORT}`));

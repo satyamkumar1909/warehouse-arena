@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Warehouse Arena · Admin</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;min-width:0}
+body{background:#15171a;color:#eef0f3;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:24px;color:#ffc629;letter-spacing:.01em}
+h2{font-size:17px;margin:22px 0 10px;color:#fff}
+.muted{color:#9aa0a8;font-size:13px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+button,input{font:inherit}
+.btn{background:#ffc629;color:#15171a;border:0;border-radius:6px;padding:10px 16px;font-weight:700;cursor:pointer;min-height:44px}
+.btn.g{background:#2b2f36;color:#fff}
+.card{background:#1e2126;border:1px solid #2b2f36;border-radius:10px;padding:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.k{font-size:13px;color:#9aa0a8}
+.v{font-size:28px;font-weight:800;color:#fff;line-height:1.15}
+.v small{font-size:14px;color:#9aa0a8;font-weight:600}
+.live{border-color:#3fb866}
+.live .v{color:#4fd16b}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#4fd16b;margin-right:6px;animation:p 1.6s infinite}
+@keyframes p{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+.bars{display:flex;align-items:flex-end;gap:6px;height:150px;padding-top:8px}
+.bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}
+.bar i{display:block;width:100%;background:#ffc629;border-radius:4px 4px 0 0;min-height:2px}
+.bar b{font-size:12px;color:#fff}
+.bar span{font-size:11px;color:#9aa0a8;white-space:nowrap}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:#9aa0a8;font-weight:600;font-size:12px;padding:8px 6px;border-bottom:1px solid #2b2f36;white-space:nowrap}
+td{padding:8px 6px;border-bottom:1px solid #24282e;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;background:#2b2f36;color:#c9ccd2}
+.tag.on{background:#173a24;color:#4fd16b}
+.tag.bots{background:#3a3417;color:#ffc629}
+.id{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#9aa0a8}
+#login{max-width:380px;margin:12vh auto;padding:22px}
+#login input{width:100%;padding:12px;border-radius:6px;border:2px solid #2b2f36;background:#101214;color:#fff;margin:10px 0 12px;font-size:16px}
+#login input:focus{outline:none;border-color:#ffc629}
+#err{color:#ff8a7a;min-height:20px;font-size:14px}
+.warn{background:#3a2a14;border:1px solid #6b4a1a;color:#ffcf7a;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:14px}
+.hide{display:none!important}
+@media(max-width:640px){
+  .stack thead{display:none}
+  .stack tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;padding:10px 0;border-bottom:1px solid #2b2f36}
+  .stack td{border:0;padding:2px 0;text-align:left}
+  .stack td::before{content:attr(data-l);display:block;font-size:11px;color:#9aa0a8}
+  .stack td.wide{grid-column:1/-1}
+}
+</style>
+</head>
+<body>
+<div class="card hide" id="login">
+  <h1>Admin login</h1>
+  <p class="muted">Warehouse Arena · player stats</p>
+  <input id="pw" type="password" placeholder="Admin password" autocomplete="current-password">
+  <button class="btn" id="go" style="width:100%">Open dashboard</button>
+  <p id="err"></p>
+</div>
+
+<div class="wrap hide" id="dash">
+  <div class="top">
+    <div><h1>Warehouse Arena · Players</h1><div class="muted" id="upd">Loading…</div></div>
+    <div style="display:flex;gap:8px"><button class="btn g" id="refresh">Refresh</button><button class="btn g" id="logout">Log out</button></div>
+  </div>
+  <div class="warn hide" id="memWarn">No database connected: stats are kept in memory and reset when the server restarts. Set <b>DATABASE_URL</b> on Render to keep them.</div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card live"><div class="k"><span class="dot"></span>Online now</div><div class="v" id="onNow">0</div></div>
+    <div class="card"><div class="k">Players today</div><div class="v" id="tPlayers">0</div><div class="muted" id="tNew"></div></div>
+    <div class="card"><div class="k">Play time today</div><div class="v" id="tTime">0m</div><div class="muted" id="tSess"></div></div>
+    <div class="card"><div class="k">Players · 7 days</div><div class="v" id="wPlayers">0</div><div class="muted" id="wTime"></div></div>
+    <div class="card"><div class="k">Players · 30 days</div><div class="v" id="mPlayers">0</div><div class="muted" id="mTime"></div></div>
+    <div class="card"><div class="k">All-time players</div><div class="v" id="aPlayers">0</div><div class="muted" id="aTime"></div></div>
+  </div>
+
+  <h2>Playing right now</h2>
+  <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Player</th><th>Device</th><th>Playing for</th><th>Kills</th><th>Deaths</th></tr></thead><tbody id="online"></tbody></table></div></div>
+
+  <h2>Players per day · last 14 days</h2>
+  <div class="card"><div class="bars" id="bars"></div></div>
+
+  <h2>Top players by play time</h2>
+  <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Player</th><th>Device</th><th>Play time</th><th>Sessions</th><th>Kills</th><th>Deaths</th><th>Headshots</th><th>First seen</th><th>Last seen</th></tr></thead><tbody id="top"></tbody></table></div></div>
+
+  <h2>Recent sessions</h2>
+  <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Player</th><th>Mode</th><th>Device</th><th>Started</th><th>Ended</th><th>Duration</th><th>Kills</th><th>Deaths</th></tr></thead><tbody id="recent"></tbody></table></div></div>
+  <p class="muted" style="margin:16px 0">Auto-refreshes every 15 seconds. Times are in your phone's time zone. Player ID is a random code stored on each device.</p>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const dur = s => { s = Math.max(0, s | 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
+const when = t => t ? new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
+const shortId = p => esc(String(p || '').slice(0, 8));
+let key = '';
+try { key = sessionStorage.getItem('wa-admin') || ''; } catch (e) {}
+let timer = 0;
+
+async function load() {
+  let r;
+  try { r = await fetch('/api/admin/stats', { headers: { 'x-admin-key': key } }); }
+  catch (e) { $('upd').textContent = 'Could not reach the server. Retrying…'; return; }
+  if (r.status === 401 || r.status === 503) {
+    const j = await r.json().catch(() => ({}));
+    showLogin(r.status === 503 ? 'Admin is off: set ADMIN_PASSWORD on Render.' : (key ? 'Wrong password.' : ''));
+    return;
+  }
+  const d = await r.json();
+  $('login').classList.add('hide'); $('dash').classList.remove('hide');
+  $('memWarn').classList.toggle('hide', d.storage !== 'memory');
+  $('upd').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  $('onNow').textContent = d.online.length;
+  $('tPlayers').textContent = d.today.players; $('tNew').textContent = d.all.newToday + ' new today';
+  $('tTime').textContent = dur(d.today.seconds); $('tSess').textContent = d.today.sessions + ' sessions · ' + d.today.kills + ' kills';
+  $('wPlayers').textContent = d.week.players; $('wTime').textContent = dur(d.week.seconds) + ' played';
+  $('mPlayers').textContent = d.month.players; $('mTime').textContent = dur(d.month.seconds) + ' played';
+  $('aPlayers').textContent = d.all.players; $('aTime').textContent = dur(d.all.seconds) + ' · ' + d.all.kills + ' kills';
+
+  $('online').innerHTML = d.online.length ? d.online.map(o => `<tr><td data-l="Player" class="wide"><b>${esc(o.name)}</b> <span class="id">${shortId(o.pid)}</span></td><td data-l="Device">${esc(o.device)}</td><td data-l="Playing for">${dur(o.seconds)}</td><td data-l="Kills" class="n">${o.kills}</td><td data-l="Deaths" class="n">${o.deaths}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="muted">Nobody is playing online right now.</td></tr>';
+
+  // last 14 days, including days with no players
+  const byDay = Object.fromEntries((d.daily || []).map(x => [x.day, x]));
+  const days = [];
+  for (let i = 13; i >= 0; i--) { const t = new Date(Date.now() - i * 864e5); const k = t.toLocaleDateString('en-CA'); days.push({ k, label: t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), v: byDay[k] ? byDay[k].players : 0 }); }
+  const max = Math.max(1, ...days.map(x => x.v));
+  $('bars').innerHTML = days.map((x, i) => `<div class="bar" title="${x.label}: ${x.v} players"><b>${x.v || ''}</b><i style="height:${Math.round(x.v / max * 100)}%"></i><span>${i % 2 === 1 || days.length < 8 ? x.label : ''}</span></div>`).join('');
+
+  $('top').innerHTML = d.top.length ? d.top.map((p, i) => `<tr><td data-l="#">${i + 1}</td><td data-l="Player"><b>${esc(p.name)}</b><br><span class="id">${shortId(p.pid)}</span></td><td data-l="Device">${esc(p.device)}</td><td data-l="Play time">${dur(p.play_seconds)}</td><td data-l="Sessions" class="n">${p.sessions}</td><td data-l="Kills" class="n">${p.kills}</td><td data-l="Deaths" class="n">${p.deaths}</td><td data-l="Headshots" class="n">${p.headshots}</td><td data-l="First seen">${when(p.first_seen)}</td><td data-l="Last seen">${when(p.last_seen)}</td></tr>`).join('')
+    : '<tr><td colspan="10" class="muted">No players yet.</td></tr>';
+
+  $('recent').innerHTML = d.recent.length ? d.recent.map(s => `<tr><td data-l="Player" class="wide"><b>${esc(s.name)}</b> <span class="id">${shortId(s.pid)}</span></td><td data-l="Mode"><span class="tag ${s.mode === 'bots' ? 'bots' : s.ended_at ? '' : 'on'}">${s.mode === 'bots' ? 'vs Bots' : s.ended_at ? 'Online' : 'Online · now'}</span></td><td data-l="Device">${esc(s.device)}</td><td data-l="Started">${when(s.started_at)}</td><td data-l="Ended">${s.ended_at ? when(s.ended_at) : 'playing'}</td><td data-l="Duration">${s.seconds != null ? dur(s.seconds) : '—'}</td><td data-l="Kills" class="n">${s.kills}</td><td data-l="Deaths" class="n">${s.deaths}</td></tr>`).join('')
+    : '<tr><td colspan="8" class="muted">No sessions yet.</td></tr>';
+}
+function showLogin(msg) {
+  clearInterval(timer);
+  $('dash').classList.add('hide'); $('login').classList.remove('hide');
+  $('err').textContent = msg || ''; $('pw').focus();
+}
+function start() { load(); clearInterval(timer); timer = setInterval(load, 15000); }
+$('go').onclick = () => { key = $('pw').value; try { sessionStorage.setItem('wa-admin', key); } catch (e) {} start(); };
+$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+$('refresh').onclick = load;
+$('logout').onclick = () => { key = ''; try { sessionStorage.removeItem('wa-admin'); } catch (e) {} showLogin(''); };
+if (key) start(); else showLogin('');
+}
+</script>
+</body>
+</html>

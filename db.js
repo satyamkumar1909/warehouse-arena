@@ -7,6 +7,96 @@ const TZ = process.env.TZ_NAME || 'Asia/Kolkata'; // days in the admin chart are
 function clampInt(v, lo, hi) { v = Math.round(Number(v) || 0); return Math.max(lo, Math.min(hi, v)); }
 function cleanText(v, n) { return String(v || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n); }
 
+// ---------------- Player IDs and levels ----------------
+// Levels 1..100. Going from level L to L+1 needs 200 + 40*(L-1) XP (level 99 -> 100 needs 4120).
+// Reaching level 100 takes 213,840 XP in total. With the daily limit below that is at least ~72 days.
+const MAX_LEVEL = 100, DAILY_XP_CAP = 3000, RENAME_EVERY_MS = 24 * 3600 * 1000;
+const xpToNext = L => 200 + 40 * (L - 1);
+const totalXpFor = L => (L - 1) * 200 + 20 * (L - 1) * (L - 2); // XP needed to reach level L from 0
+function levelInfo(xp) {
+  let L = 1;
+  while (L < MAX_LEVEL && xp >= totalXpFor(L + 1)) L++;
+  const into = xp - totalXpFor(L), need = L < MAX_LEVEL ? xpToNext(L) : 0;
+  return { level: L, levelXp: L < MAX_LEVEL ? into : need, levelNeed: need, maxLevel: MAX_LEVEL };
+}
+const dayKeyTZ = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+// XP for one play session. Online counts full; vs bots counts half.
+function xpForSession(s) {
+  const minutes = Math.min(s.seconds, 30 * 60) / 60;
+  let xp = s.kills * 10 + s.headshots * 5 + Math.floor(minutes * 6);
+  if (s.mode === 'bots') xp = Math.min(Math.floor(xp / 2), 300);
+  return Math.max(0, Math.round(xp));
+}
+// Names: 3-14 letters, digits, space, _ - .
+function cleanName(v) {
+  const n = String(v || '').replace(/[^\p{L}\p{N} _.\-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 14);
+  return n.length >= 3 ? n : null;
+}
+const crypto = require('crypto');
+const hashToken = t => crypto.createHash('sha256').update(String(t)).digest('hex');
+const newToken = () => crypto.randomBytes(24).toString('hex');
+const newAccountId = () => 5000000000 + crypto.randomInt(0, 999999999);
+function publicProfile(a, extra) {
+  const now = Date.now(), today = dayKeyTZ(new Date());
+  const changed = a.name_changed_at ? new Date(a.name_changed_at).getTime() : 0;
+  return Object.assign({
+    id: String(a.id), name: a.name, xp: Number(a.xp), ...levelInfo(Number(a.xp)),
+    todayXp: a.xp_day === today ? Number(a.xp_today) : 0, dailyCap: DAILY_XP_CAP,
+    canRenameAt: changed && now - changed < RENAME_EVERY_MS ? new Date(changed + RENAME_EVERY_MS).toISOString() : null,
+    kills: Number(a.kills), deaths: Number(a.deaths), headshots: Number(a.headshots), playSeconds: Number(a.play_seconds),
+    created: a.created_at
+  }, extra || {});
+}
+// Shared account rules; `db` supplies load/save for one backend
+function accountApi(db) {
+  return {
+    async createAccount(name, device) {
+      const token = newToken();
+      for (let i = 0; i < 5; i++) {
+        const a = { id: newAccountId(), token_hash: hashToken(token), name: cleanName(name) || 'Player' + crypto.randomInt(1000, 9999),
+          device: device || '', created_at: new Date(), last_seen: new Date(), name_changed_at: null, xp: 0, xp_day: '', xp_today: 0,
+          kills: 0, deaths: 0, headshots: 0, play_seconds: 0 };
+        if (await db.insert(a)) return { token, profile: publicProfile(a) };
+      }
+      throw new Error('could not create an ID');
+    },
+    async auth(id, token) {
+      if (!/^\d{10}$/.test(String(id || '')) || typeof token !== 'string' || token.length < 20) return null;
+      const a = await db.load(String(id));
+      if (!a || a.token_hash.length !== 64) return null;
+      const ok = crypto.timingSafeEqual(Buffer.from(a.token_hash), Buffer.from(hashToken(token)));
+      return ok ? a : null;
+    },
+    async me(id, token) { const a = await this.auth(id, token); if (!a) return null; await db.touch(a.id); return publicProfile(a); },
+    async rename(id, token, name) {
+      const a = await this.auth(id, token); if (!a) return { error: 'auth' };
+      const n = cleanName(name); if (!n) return { error: 'Name must be 3 to 14 letters or numbers' };
+      if (n === a.name) return { profile: publicProfile(a) };
+      const changed = a.name_changed_at ? new Date(a.name_changed_at).getTime() : 0;
+      if (changed && Date.now() - changed < RENAME_EVERY_MS) return { error: 'You can change your name once a day', profile: publicProfile(a) };
+      a.name = n; a.name_changed_at = new Date();
+      await db.setName(a.id, n, a.name_changed_at);
+      return { profile: publicProfile(a) };
+    },
+    // Add a finished session's stats and XP (respecting the daily limit) to an account
+    async addSession(id, s) {
+      return db.update(String(id), a => {
+        const today = dayKeyTZ(new Date());
+        if (a.xp_day !== today) { a.xp_day = today; a.xp_today = 0; }
+        const before = levelInfo(Number(a.xp)).level;
+        const earned = xpForSession(s);
+        const room = Math.max(0, DAILY_XP_CAP - Number(a.xp_today));
+        const maxXp = totalXpFor(MAX_LEVEL);
+        const gained = Math.min(earned, room, Math.max(0, maxXp - Number(a.xp)));
+        a.xp = Number(a.xp) + gained; a.xp_today = Number(a.xp_today) + gained;
+        a.kills = Number(a.kills) + s.kills; a.deaths = Number(a.deaths) + s.deaths; a.headshots = Number(a.headshots) + s.headshots;
+        a.play_seconds = Number(a.play_seconds) + s.seconds; a.last_seen = new Date();
+        return { gained, earned, capped: gained < earned, levelBefore: before, levelAfter: levelInfo(a.xp).level };
+      });
+    }
+  };
+}
+
 // ---------------- Postgres ----------------
 async function createPg(url) {
   const { Pool } = require('pg');
@@ -25,6 +115,13 @@ async function createPg(url) {
     );
     CREATE INDEX IF NOT EXISTS wa_sessions_started ON wa_sessions (started_at DESC);
     CREATE INDEX IF NOT EXISTS wa_sessions_pid ON wa_sessions (pid);
+    CREATE TABLE IF NOT EXISTS wa_accounts (
+      id BIGINT PRIMARY KEY, token_hash TEXT NOT NULL, name TEXT NOT NULL, device TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_seen TIMESTAMPTZ NOT NULL DEFAULT now(), name_changed_at TIMESTAMPTZ,
+      xp BIGINT NOT NULL DEFAULT 0, xp_day TEXT NOT NULL DEFAULT '', xp_today INT NOT NULL DEFAULT 0,
+      kills INT NOT NULL DEFAULT 0, deaths INT NOT NULL DEFAULT 0, headshots INT NOT NULL DEFAULT 0, play_seconds INT NOT NULL DEFAULT 0,
+      google_sub TEXT UNIQUE
+    );
   `);
   // Sessions left open by a server restart: close them at their start time (0 seconds)
   await pool.query(`UPDATE wa_sessions SET ended_at = started_at, seconds = 0 WHERE ended_at IS NULL`);
@@ -39,8 +136,37 @@ async function createPg(url) {
       [s.pid, s.name, s.device, s.started, s.ended, s.seconds, s.kills, s.deaths, s.headshots]);
   }
 
+  const accounts = accountApi({
+    async insert(a) {
+      const r = await pool.query(`INSERT INTO wa_accounts (id, token_hash, name, device, created_at, last_seen) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING`,
+        [a.id, a.token_hash, a.name, a.device, a.created_at, a.last_seen]);
+      return r.rowCount === 1;
+    },
+    async load(id) { const r = await pool.query(`SELECT * FROM wa_accounts WHERE id = $1`, [id]); return r.rows[0] || null; },
+    async touch(id) { await pool.query(`UPDATE wa_accounts SET last_seen = now() WHERE id = $1`, [id]); },
+    async setName(id, name, at) { await pool.query(`UPDATE wa_accounts SET name = $2, name_changed_at = $3 WHERE id = $1`, [id, name, at]); },
+    async update(id, fn) {
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        const r = await c.query(`SELECT * FROM wa_accounts WHERE id = $1 FOR UPDATE`, [id]);
+        if (!r.rows[0]) { await c.query('ROLLBACK'); return null; }
+        const a = r.rows[0], out = fn(a);
+        await c.query(`UPDATE wa_accounts SET xp=$2, xp_day=$3, xp_today=$4, kills=$5, deaths=$6, headshots=$7, play_seconds=$8, last_seen=$9 WHERE id=$1`,
+          [id, a.xp, a.xp_day, a.xp_today, a.kills, a.deaths, a.headshots, a.play_seconds, a.last_seen]);
+        await c.query('COMMIT');
+        return out;
+      } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+    }
+  });
+
   return {
-    kind: 'postgres',
+    kind: 'postgres', accounts,
+    async accountList() {
+      const r = await pool.query(`SELECT id, name, xp, kills, deaths, play_seconds, created_at, last_seen FROM wa_accounts ORDER BY xp DESC, last_seen DESC LIMIT 50`);
+      const n = await pool.query(`SELECT COUNT(*)::int AS n FROM wa_accounts`);
+      return { total: n.rows[0].n, list: r.rows.map(a => ({ id: String(a.id), name: a.name, xp: Number(a.xp), level: levelInfo(Number(a.xp)).level, kills: a.kills, deaths: a.deaths, play_seconds: a.play_seconds, created_at: a.created_at, last_seen: a.last_seen })) };
+    },
     async start(s) {
       const r = await pool.query(`INSERT INTO wa_sessions (pid, name, device, mode, started_at) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
         [s.pid, s.name, s.device, s.mode, s.started]);
@@ -87,8 +213,20 @@ function createMemory() {
     players.set(s.pid, p);
   }
   const dayKey = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const accs = new Map();
+  const accounts = accountApi({
+    async insert(a) { if (accs.has(String(a.id))) return false; accs.set(String(a.id), a); return true; },
+    async load(id) { return accs.get(String(id)) || null; },
+    async touch(id) { const a = accs.get(String(id)); if (a) a.last_seen = new Date(); },
+    async setName(id, name, at) { const a = accs.get(String(id)); if (a) { a.name = name; a.name_changed_at = at; } },
+    async update(id, fn) { const a = accs.get(String(id)); return a ? fn(a) : null; }
+  });
   return {
-    kind: 'memory',
+    kind: 'memory', accounts,
+    async accountList() {
+      const list = [...accs.values()].sort((a, b) => b.xp - a.xp).slice(0, 50).map(a => ({ id: String(a.id), name: a.name, xp: a.xp, level: levelInfo(a.xp).level, kills: a.kills, deaths: a.deaths, play_seconds: a.play_seconds, created_at: a.created_at, last_seen: a.last_seen }));
+      return { total: accs.size, list };
+    },
     async start(s) { const id = nextId++; sessions.push(Object.assign({ id, ended_at: null, seconds: null, kills: 0, deaths: 0, headshots: 0 }, { pid: s.pid, name: s.name, device: s.device, mode: s.mode, started_at: s.started })); return id; },
     async end(id, s) { const r = sessions.find(x => x.id === id); if (r) Object.assign(r, { ended_at: s.ended, seconds: s.seconds, kills: s.kills, deaths: s.deaths, headshots: s.headshots, name: s.name }); addToPlayer(s); },
     async report(s) { sessions.push({ id: nextId++, pid: s.pid, name: s.name, device: s.device, mode: s.mode, started_at: s.started, ended_at: s.ended, seconds: s.seconds, kills: s.kills, deaths: s.deaths, headshots: s.headshots }); addToPlayer(s); },
@@ -118,4 +256,4 @@ async function createStore() {
   return createMemory();
 }
 
-module.exports = { createStore, clampInt, cleanText };
+module.exports = { createStore, clampInt, cleanText, levelInfo, xpForSession, MAX_LEVEL, DAILY_XP_CAP };

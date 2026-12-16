@@ -86,6 +86,9 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
   <h2>Players per day · last 14 days</h2>
   <div class="card"><div class="bars" id="bars"></div></div>
 
+  <h2>Player IDs <span class="muted" id="accTotal"></span></h2>
+  <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Player</th><th>ID</th><th>Level</th><th>XP</th><th>Kills</th><th>Deaths</th><th>Play time</th><th>Created</th><th>Last seen</th></tr></thead><tbody id="accs"></tbody></table></div></div>
+
   <h2>Top players by play time</h2>
   <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Player</th><th>Device</th><th>Play time</th><th>Sessions</th><th>Kills</th><th>Deaths</th><th>Headshots</th><th>First seen</th><th>Last seen</th></tr></thead><tbody id="top"></tbody></table></div></div>
 
@@ -100,7 +103,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dur = s => { s = Math.max(0, s | 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
 const when = t => t ? new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
-const shortId = p => esc(String(p || '').slice(0, 8));
+const shortId = p => /^id\d{10}$/.test(p || '') ? 'ID ' + esc(p.slice(2)) : esc(String(p || '').slice(0, 8));
 let key = '';
 try { key = sessionStorage.getItem('wa-admin') || ''; } catch (e) {}
 let timer = 0;
@@ -134,6 +137,11 @@ async function load() {
   for (let i = 13; i >= 0; i--) { const t = new Date(Date.now() - i * 864e5); const k = t.toLocaleDateString('en-CA'); days.push({ k, label: t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), v: byDay[k] ? byDay[k].players : 0 }); }
   const max = Math.max(1, ...days.map(x => x.v));
   $('bars').innerHTML = days.map((x, i) => `<div class="bar" title="${x.label}: ${x.v} players"><b>${x.v || ''}</b><i style="height:${Math.round(x.v / max * 100)}%"></i><span>${i % 2 === 1 || days.length < 8 ? x.label : ''}</span></div>`).join('');
+
+  const ac = d.accounts || { total: 0, list: [] };
+  $('accTotal').textContent = '· ' + ac.total + ' total';
+  $('accs').innerHTML = ac.list.length ? ac.list.map((a, i) => `<tr><td data-l="#">${i + 1}</td><td data-l="Player"><b>${esc(a.name)}</b></td><td data-l="ID">${esc(a.id)}</td><td data-l="Level" class="n">${a.level}</td><td data-l="XP" class="n">${a.xp}</td><td data-l="Kills" class="n">${a.kills}</td><td data-l="Deaths" class="n">${a.deaths}</td><td data-l="Play time">${dur(a.play_seconds)}</td><td data-l="Created">${when(a.created_at)}</td><td data-l="Last seen">${when(a.last_seen)}</td></tr>`).join('')
+    : '<tr><td colspan="10" class="muted">No player IDs yet.</td></tr>';
 
   $('top').innerHTML = d.top.length ? d.top.map((p, i) => `<tr><td data-l="#">${i + 1}</td><td data-l="Player"><b>${esc(p.name)}</b><br><span class="id">${shortId(p.pid)}</span></td><td data-l="Device">${esc(p.device)}</td><td data-l="Play time">${dur(p.play_seconds)}</td><td data-l="Sessions" class="n">${p.sessions}</td><td data-l="Kills" class="n">${p.kills}</td><td data-l="Deaths" class="n">${p.deaths}</td><td data-l="Headshots" class="n">${p.headshots}</td><td data-l="First seen">${when(p.first_seen)}</td><td data-l="Last seen">${when(p.last_seen)}</td></tr>`).join('')
     : '<tr><td colspan="10" class="muted">No players yet.</td></tr>';

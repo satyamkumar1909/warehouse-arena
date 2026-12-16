@@ -789,7 +789,9 @@ function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch, crouch) {
   const sp = dt > 0 ? Math.hypot(dx, dz) / dt : 0;
   const moving = sp > 0.8 && sp < 40;
   if (moving) ch.vh = Math.atan2(-dx, -dz);
-  if (!dead && ch.aimT <= 0 && moving) want = ch.vh;
+  // Walking forward-ish keeps the body (and the rifle) facing the crosshair; only clearly sideways or
+  // backwards movement turns the body, so the gun does not swing when you start shooting.
+  if (!dead && ch.aimT <= 0 && moving && Math.abs(A.angDiff(ch.vh, yaw)) > 1.0) want = ch.vh;
   ch.face += A.angDiff(want, ch.face) * Math.min(1, dt * (ch.aimT > 0 ? 22 : 9));
   ch.root.position.set(x, y, z); ch.root.rotation.y = ch.face;
   pitch = (pitch || 0) * Math.max(0, Math.cos(A.angDiff(yaw, ch.face)));

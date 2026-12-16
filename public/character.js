@@ -186,7 +186,7 @@
     }
     const death = mixer.clipAction(clips.Death);
     death.setLoop(THREE.LoopOnce, 1); death.clampWhenFinished = true;
-    let wasDead = false;
+    let wasDead = false, wasAiming = false;
     mixer.update(Math.random() * 2);
 
     function update(dt, mv, pitch, dead, crouch, rel, aiming) {
@@ -207,12 +207,16 @@
       else if (a < 0.8) { legs = mv < 0.45 ? 'Walk' : 'Run'; ts = legs === 'Run' ? 0.9 + mv * 0.45 : 0.8 + mv; }
       else if (a > 2.35) { legs = 'Back'; ts = 1 + mv * 0.6; }
       else { legs = 'SideA'; ts = (rel < 0 ? 1 : -1) * (1.2 + mv * 0.8); } // rel < 0: moving right
-      // Upper body: aiming pose while shooting/scoped, otherwise follow the legs
-      const arms = aiming ? (crouch ? 'CrouchIdle' : 'Idle') : legs;
-      const k = Math.min(1, dt * 10);
+      // Upper body: rifle up and pointing forward all the time (like BGMI). Only while sprinting
+      // without shooting is the rifle carried across the chest. When shooting starts the arms
+      // snap straight to the aiming pose, so the gun never swings and the flash stays at the barrel.
+      const sprint = mv > 1.05 && !crouch;
+      const arms = crouch ? 'CrouchIdle' : (sprint && !aiming) ? legs : 'Idle';
+      const k = Math.min(1, dt * 10), kU = aiming && !wasAiming ? 1 : Math.min(1, dt * 12);
+      wasAiming = aiming;
       for (const n of NAMES) {
         wL[n] += ((n === legs ? 1 : 0) - wL[n]) * k; L[n].setEffectiveWeight(wL[n]);
-        wU[n] += ((n === arms ? 1 : 0) - wU[n]) * k; U[n].setEffectiveWeight(wU[n]);
+        wU[n] += ((n === arms ? 1 : 0) - wU[n]) * kU; U[n].setEffectiveWeight(wU[n]);
       }
       L[legs].timeScale = ts;
       if (legs === arms) U[arms].timeScale = ts; else U[arms].timeScale = 1;
@@ -220,8 +224,19 @@
       if (legs === arms) U[legs].time = L[legs].time;
       mixer.update(dt);
 
-      // Look up/down by bending the spine
       model.updateMatrixWorld(true);
+      // The Mixamo aiming pose points the rifle about 20 degrees left of the hips. Twist the spine
+      // so the barrel points straight ahead (at the crosshair) whenever the rifle is up.
+      const aimW = wU.Idle + wU.CrouchIdle;
+      if (aimW > 0.01) {
+        B.rh.getWorldPosition(_v1); B.lh.getWorldPosition(_v2);
+        _f.copy(_v2).sub(_v1); _f.y = 0; _f.normalize();
+        _u.set(0, 0, -1).transformDirection(body.matrixWorld); _u.y = 0; _u.normalize();
+        const ang = Math.atan2(_f.z * _u.x - _f.x * _u.z, _f.dot(_u)) * Math.min(1, aimW);
+        _q.setFromAxisAngle(UP, ang / 3);
+        for (const b of B.sp) { worldRotate(b, _q); b.updateMatrixWorld(true); }
+      }
+      // Look up/down by bending the spine
       if (pitch) {
         _r.set(1, 0, 0).transformDirection(body.matrixWorld);
         _q.setFromAxisAngle(_r, pitch / 3);

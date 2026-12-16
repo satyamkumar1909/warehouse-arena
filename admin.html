@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Warehouse Arena · Admin</title>
+<title>Battle Arena: Warehouse Wars · Admin</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;min-width:0}
 body{background:#15171a;color:#eef0f3;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -58,7 +58,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 <body>
 <div class="card hide" id="login">
   <h1>Admin login</h1>
-  <p class="muted">Warehouse Arena · player stats</p>
+  <p class="muted">Battle Arena: Warehouse Wars · player stats</p>
   <input id="pw" type="password" placeholder="Admin password" autocomplete="current-password">
   <button class="btn" id="go" style="width:100%">Open dashboard</button>
   <p id="err"></p>
@@ -66,7 +66,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 
 <div class="wrap hide" id="dash">
   <div class="top">
-    <div><h1>Warehouse Arena · Players</h1><div class="muted" id="upd">Loading…</div></div>
+    <div><h1>Battle Arena · Players</h1><div class="muted" id="upd">Loading…</div></div>
     <div style="display:flex;gap:8px"><button class="btn g" id="refresh">Refresh</button><button class="btn g" id="logout">Log out</button></div>
   </div>
   <div class="warn hide" id="memWarn">No database connected: stats are kept in memory and reset when the server restarts. Set <b>DATABASE_URL</b> on Render to keep them.</div>

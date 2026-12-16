@@ -1,4 +1,4 @@
-// Warehouse Arena - online multiplayer server
+// Battle Arena: Warehouse Wars - online multiplayer server
 // Serves the game from ./public and runs the match over WebSocket at /ws.
 // Empty slots are filled with bots, so the match always has MAX_PLAYERS.
 // Player tracking: every session is stored (Postgres via DATABASE_URL, or memory) and shown at /admin.
@@ -16,7 +16,7 @@ const TICK_HZ = 30;      // simulation rate
 const SNAP_HZ = 20;      // network update rate
 const PUBLIC = path.join(__dirname, 'public');
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.glb': 'model/gltf-binary' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.glb': 'model/gltf-binary', '.mp4': 'video/mp4', '.jpg': 'image/jpeg' };
 
 let store = null;
 const live = new Map(); // player id -> { sid, pid, name, device, started, kills, deaths, headshots }
@@ -41,11 +41,30 @@ const cleanPid = v => /^[a-z0-9-]{8,40}$/i.test(String(v || '')) ? String(v) : n
 const cleanDevice = v => cleanText(v, 24) || 'Unknown';
 const reportLimit = new Map(); // pid -> last report time
 
+// ---------- Game version (for the "Checking for update" screen) ----------
+// The version is a hash of every file in ./public, so any change on GitHub gives a new version.
+// "files" are what the update screen downloads into the phone's cache (the page itself is always fetched fresh).
+const NO_PRELOAD = new Set(['index.html', 'sw.js', 'soldier.glb']);
+function buildVersion() {
+  const hash = crypto.createHash('sha1'), files = [];
+  for (const name of fs.readdirSync(PUBLIC).sort()) {
+    const full = path.join(PUBLIC, name);
+    if (!fs.statSync(full).isFile()) continue;
+    const data = fs.readFileSync(full);
+    hash.update(name).update(data);
+    if (!NO_PRELOAD.has(name)) files.push({ name, size: data.length, hash: crypto.createHash('sha1').update(data).digest('hex').slice(0, 12) });
+  }
+  return { version: hash.digest('hex').slice(0, 10), files };
+}
+const VERSION = buildVersion();
+console.log('Game version', VERSION.version);
+
 // ---------- HTTP: game files, admin page and API ----------
 const server = http.createServer(async (req, res) => {
   const url = decodeURIComponent((req.url || '/').split('?')[0]);
   try {
     if (url === '/health') { res.writeHead(200); return res.end('ok'); }
+    if (url === '/version.json') return json(res, 200, VERSION);
     // Android app link verification (removes the address bar in the PWABuilder APK).
     if (url === '/.well-known/assetlinks.json' && process.env.ASSETLINKS_JSON) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -88,7 +107,17 @@ const server = http.createServer(async (req, res) => {
     if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); return res.end('Not found'); }
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      const headers = { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes' };
+      // Byte ranges, so video plays everywhere
+      const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (m && (m[1] || m[2])) {
+        let start = m[1] ? +m[1] : Math.max(0, data.length - +m[2]);
+        let end = m[1] && m[2] ? Math.min(+m[2], data.length - 1) : data.length - 1;
+        if (start > end || start >= data.length) { res.writeHead(416, { 'Content-Range': `bytes */${data.length}` }); return res.end(); }
+        res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${data.length}`, 'Content-Length': end - start + 1 });
+        return res.end(data.subarray(start, end + 1));
+      }
+      res.writeHead(200, headers);
       res.end(data);
     });
   } catch (e) {
@@ -199,4 +228,4 @@ process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
 createStore().then(s => { store = s; });
-server.listen(PORT, () => console.log(`Warehouse Arena running on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Battle Arena: Warehouse Wars running on http://localhost:${PORT}`));

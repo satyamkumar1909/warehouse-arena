@@ -173,7 +173,7 @@ const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in win
 if (isTouch) document.body.classList.add('touchdev');
 
 // ---------- Settings (saved on this device) ----------
-const DEF = { gyro: false, gyroSens: 1, touchSens: 1, mouseSens: 1, invertY: false, difficulty: 'normal', gfx: isTouch ? 'medium' : 'high', fov: 70, fps: false, volume: 80, btnSize: 'normal', leftFire: true };
+const DEF = { gyro: false, gyroSens: 1, gyroInvertX: false, touchSens: 1, mouseSens: 1, invertY: false, difficulty: 'normal', gfx: isTouch ? 'medium' : 'high', fov: 70, fps: false, volume: 80, btnSize: 'normal', leftFire: true };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wa-settings') || '{}')); } catch (e) {}
 function saveSettings() { try { localStorage.setItem('wa-settings', JSON.stringify(S)); } catch (e) {} }
@@ -181,6 +181,7 @@ const SCHEMA = [
   { h: 'Aim' },
   { k: 'gyro', t: 'toggle', l: 'Gyroscope aim', d: 'Move the phone to aim, together with touch', touch: 1 },
   { k: 'gyroSens', t: 'range', l: 'Gyro sensitivity', min: 0.2, max: 3, step: 0.1, touch: 1 },
+  { k: 'gyroInvertX', t: 'toggle', l: 'Invert gyro left/right', d: 'Turn on if turning the phone left moves the aim right', touch: 1 },
   { k: 'touchSens', t: 'range', l: 'Touch aim sensitivity', min: 0.3, max: 2.5, step: 0.1, touch: 1 },
   { k: 'mouseSens', t: 'range', l: 'Mouse sensitivity', min: 0.3, max: 2.5, step: 0.1, pc: 1 },
   { k: 'invertY', t: 'toggle', l: 'Invert up/down aim' },
@@ -768,6 +769,7 @@ function applySettings() {
 
 // ---------- Gyroscope aim ----------
 let gyroLast = 0, gyroSeen = false;
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
 function enableGyro() {
   gyroSeen = false;
   const msg = t => { const m = $('gyroMsg'); if (m) m.textContent = t; };
@@ -786,10 +788,14 @@ addEventListener('devicemotion', e => {
   gyroLast = now;
   if (!S.gyro || !playing || settingsOpen || me.dead || !dt) return;
   const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  // Rotation speed around the phone's own x (short side), y (long side) and z (out of screen) axes.
+  // Android Chrome reports them as alpha=x, beta=y, gamma=z; iPhone Safari as beta=x, gamma=y, alpha=z.
+  const rx = IS_ANDROID ? r.alpha : r.beta, ry = IS_ANDROID ? r.beta : r.gamma;
   let yr, pr;
-  if (ang === 90) { yr = r.beta; pr = -r.gamma; }
-  else if (ang === 270 || ang === -90) { yr = -r.beta; pr = r.gamma; }
-  else { yr = r.gamma; pr = r.beta; }
+  if (ang === 90) { yr = rx; pr = -ry; }                       // landscape, charging port on the right
+  else if (ang === 270 || ang === -90) { yr = -rx; pr = ry; }  // landscape, charging port on the left
+  else { yr = ry; pr = rx; }                                    // portrait
+  if (S.gyroInvertX) yr = -yr;
   const k = Math.PI / 180 * dt * S.gyroSens;
   me.yaw += yr * k;
   me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch + pr * k * (S.invertY ? -1 : 1)));

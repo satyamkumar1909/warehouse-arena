@@ -1,0 +1,12 @@
+{
+  "appId": "com.onrender.warehouse_arena.twa",
+  "appName": "Warehouse Arena",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": ["warehouse-arena.onrender.com"]
+  },
+  "android": {
+    "backgroundColor": "#15171a"
+  }
+}

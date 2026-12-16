@@ -189,7 +189,7 @@
 
   // Character look: "<hairStyle 0-3>-<hairColor 0-7>-<outfitColor 0-7>"
   const cleanSkin = sk => /^[0-3]-[0-7]-[0-7]$/.test(String(sk || '')) ? String(sk) : randomSkin();
-  const randomSkin = () => `${Math.floor(Math.random() * 4)}-${Math.floor(Math.random() * 8)}-${Math.floor(Math.random() * 8)}`;
+  const randomSkin = () => `0-${Math.floor(Math.random() * 8)}-${Math.floor(Math.random() * 8)}`;
 
   const COLORS = ['#e8553f', '#3f8fe8', '#f2c230', '#46c26a', '#b25fe0', '#f08a2c', '#3cc7c2', '#e05fa8', '#9aa0a8', '#7c5c3c'];
   const BOT_NAMES = ['Rocky', 'Viper', 'Ghost', 'Shadow', 'Blaze', 'Tiger', 'Cobra', 'Rider', 'Storm', 'Falcon', 'Hunter', 'Joker'];

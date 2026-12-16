@@ -215,6 +215,16 @@ const $ = id => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (isTouch) document.body.classList.add('touchdev');
 
+// ---------- Player ID and device (for the owner's stats page) ----------
+let PID = '';
+try { PID = localStorage.getItem('wa-pid') || ''; } catch (e) {}
+if (!/^[a-z0-9-]{8,40}$/i.test(PID)) {
+  PID = (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''));
+  try { localStorage.setItem('wa-pid', PID); } catch (e) {}
+}
+const UA = navigator.userAgent;
+const DEVICE = (isTouch ? 'Phone' : 'PC') + ' ' + (/Android/i.test(UA) ? 'Android' : /iPhone|iPad|iPod/i.test(UA) ? 'iOS' : /Windows/i.test(UA) ? 'Windows' : /Mac/i.test(UA) ? 'Mac' : /Linux/i.test(UA) ? 'Linux' : '');
+
 // ---------- Character look (saved on this device) ----------
 let mySkin = '';
 try { mySkin = localStorage.getItem('wa-skin') || ''; } catch (e) {}
@@ -400,7 +410,7 @@ class WsNet {
     this.h = h; this.ok = false;
     const ws = this.ws = new WebSocket(SERVER || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'));
     const to = setTimeout(() => { if (!this.ok) { ws.close(); onFail('Server not reachable. Try "Play vs Bots".'); } }, 5000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, skin: mySkin }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, skin: mySkin, pid: PID, device: DEVICE }));
     ws.onmessage = ev => {
       const m = JSON.parse(ev.data);
       if (m.t === 'welcome') { this.ok = true; clearTimeout(to); h.welcome(m.id); }
@@ -463,6 +473,7 @@ const handlers = {
         if (e.a === myId) { hitMarker(e.head); dmgNumber(e.dmg, e.head); }
       } else if (e.t === 'kill') {
         addFeed(e);
+        if (botSess) { if (e.k === myId) { botSess.kills++; if (e.head) botSess.headshots++; } if (e.v === myId) botSess.deaths++; }
         if (e.v === myId) { killerName = names[e.k] || 'someone'; respawnAt = performance.now() + C.RESPAWN_MS; }
         if (e.k === myId) { popup(e.head ? 'HEADSHOT KILL' : '+1 KILL'); FX.killConfirm(); }
       } else if (e.t === 'spawn') {
@@ -602,6 +613,18 @@ function endTouch(e) {
 }
 tz.addEventListener('pointerup', endTouch); tz.addEventListener('pointercancel', endTouch);
 
+// ---------- vs-bots session report (sent to the server when the game is closed or hidden) ----------
+let botSess = null;
+function flushBotReport() {
+  if (!botSess || !canOnline || location.hostname === 'appassets.androidplatform.net') return;
+  const seconds = Math.round((Date.now() - botSess.start) / 1000);
+  const body = JSON.stringify({ pid: PID, name: me.name || $('name').value || 'Player', device: DEVICE, seconds, kills: botSess.kills, deaths: botSess.deaths, headshots: botSess.headshots });
+  try { navigator.sendBeacon('/api/report', new Blob([body], { type: 'application/json' })); } catch (e) {}
+  botSess = { start: Date.now(), kills: 0, deaths: 0, headshots: 0 };
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushBotReport(); });
+addEventListener('pagehide', flushBotReport);
+
 // ---------- Scope / crouch ----------
 function setAds(on) { me.ads = !!on && !me.dead; if (me.ads) me.sprint = false; $('tScope').classList.toggle('on', me.ads); }
 function toggleCrouch() { me.crouch = !me.crouch && !me.dead; $('tCrouch').classList.toggle('on', me.crouch); }
@@ -619,6 +642,7 @@ function begin(m) {
     net = new WsNet(name, handlers, err => { $('msg').style.color = '#ff8a7a'; $('msg').textContent = err; net = null; });
   } else {
     net = new LocalNet(name, handlers);
+    botSess = { start: Date.now(), kills: 0, deaths: 0, headshots: 0 };
   }
 }
 $('online').onclick = () => begin('online');
@@ -638,6 +662,7 @@ function startPlaying() {
   applySettings();
 }
 function stopPlaying(msg) {
+  if (mode !== 'online') { flushBotReport(); botSess = null; }
   playing = false; if (net) net.close(); net = null; myId = null;
   for (const id in others) { disposeChar(others[id].ch); delete others[id]; }
   if (myChar) { disposeChar(myChar); myChar = null; }

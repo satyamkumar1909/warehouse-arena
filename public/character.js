@@ -165,7 +165,7 @@
     rootG.add(body);
     const model = THREE.SkeletonUtils.clone(base);
     body.add(model);
-    const tint = new THREE.Color('#ffffff').lerp(new THREE.Color(SUIT_COLORS[s.outfit]), 0.7);
+    const tint = new THREE.Color('#ffffff').lerp(new THREE.Color(SUIT_COLORS[s.outfit]), 0.7).multiplyScalar(1.35); // the camo texture is dark; brighten it a bit
     model.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color = tint; } });
 
     const bone = n => model.getObjectByName('mixamorig' + n);

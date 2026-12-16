@@ -101,8 +101,15 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 #tScore{width:52px;height:52px;right:max(14px,env(safe-area-inset-right));top:max(70px,calc(env(safe-area-inset-top) + 60px));border-radius:8px;font-size:12px}
 #joyBase{position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.35);transform:translate(-50%,-50%);pointer-events:none}
 #joyKnob{position:absolute;width:54px;height:54px;border-radius:50%;background:rgba(255,198,41,.65);transform:translate(-50%,-50%);pointer-events:none}
-.touchdev #feed{right:max(80px,calc(env(safe-area-inset-right) + 74px))}
-.touchdev #ammo{bottom:max(258px,calc(env(safe-area-inset-bottom) + 248px));font-size:26px}
+/* Phone layout: ammo top-right, kill feed under it, SCORE next to SETTINGS, SCOPE beside R,
+   so nothing overlaps even on short, wide screens */
+.touchdev #ammo{top:max(8px,env(safe-area-inset-top));bottom:auto;right:max(12px,env(safe-area-inset-right));font-size:26px}
+.touchdev #ammo small{font-size:15px}
+.touchdev #feed{right:max(10px,env(safe-area-inset-right));top:max(50px,calc(env(safe-area-inset-top) + 42px));font-size:13px;gap:3px}
+.touchdev #feed div{padding:2px 8px}
+.touchdev #fps{right:max(220px,calc(env(safe-area-inset-right) + 210px))}
+.touchdev #tScore{right:auto;left:max(122px,calc(env(safe-area-inset-left) + 112px));top:max(58px,calc(env(safe-area-inset-top) + 48px));width:64px;height:44px;border-radius:6px}
+.touchdev #tScope{right:max(196px,calc(env(safe-area-inset-right) + 186px));bottom:max(114px,calc(env(safe-area-inset-bottom) + 104px))}
 /* Settings */
 #gear{position:fixed;z-index:8;top:max(58px,calc(env(safe-area-inset-top) + 48px));left:max(10px,env(safe-area-inset-left));min-width:44px;height:44px;padding:0 12px;border-radius:6px;background:rgba(0,0,0,.55);color:#ffc629;font:700 15px Rajdhani,sans-serif}
 #fps{position:fixed;z-index:8;top:max(10px,env(safe-area-inset-top));right:max(80px,calc(env(safe-area-inset-right) + 70px));background:rgba(0,0,0,.5);padding:3px 8px;border-radius:4px;font-size:14px;color:#9fe59f;pointer-events:none}
@@ -520,7 +527,7 @@ function addFeed(e) {
   if (e.k === myId || e.v === myId) div.className = 'me';
   div.textContent = `${names[e.k] || '?'}  ▸  ${names[e.v] || '?'}${e.head ? '  (headshot)' : ''}`;
   $('feed').prepend(div);
-  while ($('feed').children.length > 5) $('feed').lastChild.remove();
+  while ($('feed').children.length > (isTouch ? 4 : 5)) $('feed').lastChild.remove();
   setTimeout(() => div.remove(), 6000);
 }
 let popT = 0;

@@ -99,6 +99,16 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 #pMsg{font-size:14px;margin-top:6px;color:#ffc629;min-height:0}
 #pMsg.lvup{font-weight:700;font-size:16px;text-align:center;animation:lvup .8s ease 2}
 @keyframes lvup{50%{transform:scale(1.08)}}
+/* Button layout editor */
+#touch .tbtn{opacity:var(--bo,1)}
+#layoutEd{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.3);touch-action:none}
+.leBar{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:min(440px,58vw);background:rgba(28,31,36,.94);border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:10px 12px;color:#e9e6df;font:14px system-ui,sans-serif}
+.leHelp{font-size:13px;color:#c9ccd2;margin-bottom:6px;text-align:center}
+.leBar.down{top:auto;bottom:8px}
+#leMove{float:right;border:0;background:rgba(255,255,255,.12);color:#ffc629;border-radius:5px;padding:2px 8px;font:600 12px system-ui,sans-serif;margin-left:6px}
+.leRow{display:flex;align-items:center;gap:10px;margin:4px 0}.leRow b{min-width:86px;font-weight:600;font-size:13px}.leRow input{flex:1}.leRow span{min-width:40px;text-align:right;font-size:13px}
+.leBtns{display:flex;gap:8px;margin-top:6px}.leBtns .btn{margin:0;min-height:38px}
+.tbtn.leSel{border-color:#ffc629!important;box-shadow:0 0 0 3px rgba(255,198,41,.6)}
 /* Google sign-in */
 #gRow{margin-top:10px}
 .gBtn{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;min-height:40px;border:0;border-radius:6px;background:#fff;color:#1f1f1f;font:600 15px system-ui,sans-serif;cursor:pointer}
@@ -337,6 +347,7 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 <div id="settings" class="hide"><div class="card">
   <h2 class="stencil">SETTINGS</h2>
   <div id="setBody"></div>
+  <button type="button" class="btn g hide" id="openLayout" style="margin-top:14px">Customize buttons</button>
   <div class="credits" style="margin-top:14px;font-size:11px;line-height:1.5;opacity:.65">Credits: "M4 (Free)" by <a href="https://skfb.ly/oqyPp" target="_blank" rel="noopener" style="color:inherit">Skabl</a>, licensed under <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a> (resized and re-textured for the game). Soldier character and animations from Mixamo.</div>
   <button class="btn y" id="setDone" style="margin-top:16px;position:sticky;bottom:0;box-shadow:0 -10px 16px #22252a">Done</button>
 </div></div>
@@ -363,6 +374,16 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
   <div class="tbtn" id="tScope">SCOPE</div>
   <div class="tbtn" id="tCrouch">CROUCH</div>
   <div class="tbtn" id="tScore">SCORE</div>
+</div>
+
+<!-- Button layout editor (Settings > Customize buttons) -->
+<div id="layoutEd" class="hide">
+  <div class="leBar" id="leBar">
+    <div class="leHelp"><button type="button" id="leMove">Move panel &#8693;</button>Drag a button to move it. Tap a button, then change its size.</div>
+    <div class="leRow"><b id="leName">Tap a button</b><input type="range" id="leSize" min="60" max="170" step="5" value="100" disabled><span id="leSizeV"></span></div>
+    <div class="leRow"><b>Opacity</b><input type="range" id="leOp" min="20" max="100" step="5" value="100"><span id="leOpV"></span></div>
+    <div class="leBtns"><button type="button" class="btn g" id="leReset">Reset</button><button type="button" class="btn g" id="leCancel">Cancel</button><button type="button" class="btn y" id="leSave">Save</button></div>
+  </div>
 </div>
 
 <script>
@@ -1261,6 +1282,91 @@ function renderSettings() {
   }
   $('setBody').innerHTML = parts.join('');
 }
+// ---------- Button layout (each button's position and size, saved on the phone) ----------
+const LAYOUT_IDS = ['tFire', 'tFire2', 'tJump', 'tReload', 'tScope', 'tCrouch', 'tScore'];
+const LAYOUT_NAMES = { tFire: 'Fire', tFire2: 'Left fire', tJump: 'Jump', tReload: 'Reload', tScope: 'Scope', tCrouch: 'Crouch', tScore: 'Score' };
+let LAYOUT = {};
+try { LAYOUT = JSON.parse(localStorage.getItem('wa-layout') || '{}') || {}; } catch (e) {}
+function applyLayout(L) {
+  const bs = { small: 0.85, normal: 1, large: 1.15 }[S.btnSize] || 1;
+  for (const id of LAYOUT_IDS) {
+    const el = $(id), p = L[id];
+    if (!p) { Object.assign(el.style, { left: '', top: '', right: '', bottom: '', transform: '' }); continue; }
+    Object.assign(el.style, { left: (p.x * 100) + '%', top: (p.y * 100) + '%', right: 'auto', bottom: 'auto', transform: `translate(-50%, -50%) scale(${(p.s || 1) * bs})` });
+  }
+  document.documentElement.style.setProperty('--bo', (S.btnOpacity || 100) / 100);
+}
+let LE = null; // editor state
+function openLayoutEditor() {
+  $('settings').classList.add('hide'); // stays "open" so a vs-bots match keeps paused
+  LE = { work: JSON.parse(JSON.stringify(LAYOUT)), sel: null, drag: null, touchWasHidden: $('touch').classList.contains('hide'), menuWasHidden: $('menu').classList.contains('hide'), op: S.btnOpacity || 100 };
+  $('menu').classList.add('hide'); // the menu would cover the buttons
+  $('touch').classList.remove('hide');
+  $('joyBase').classList.add('hide'); $('joyKnob').classList.add('hide');
+  $('tFire2').classList.toggle('hide', !S.leftFire);
+  // Fix every visible button to its current spot so it can be dragged
+  for (const id of LAYOUT_IDS) {
+    if (LE.work[id] || $(id).classList.contains('hide')) continue;
+    const r = $(id).getBoundingClientRect();
+    LE.work[id] = { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight, s: 1 };
+  }
+  applyLayout(LE.work);
+  $('leOp').value = LE.op; $('leOpV').textContent = LE.op + '%';
+  selectBtn(null);
+  $('layoutEd').classList.remove('hide');
+}
+function selectBtn(id) {
+  if (LE.sel) $(LE.sel).classList.remove('leSel');
+  LE.sel = id;
+  $('leSize').disabled = !id;
+  $('leName').textContent = id ? LAYOUT_NAMES[id] : 'Tap a button';
+  if (id) { $(id).classList.add('leSel'); const v = Math.round((LE.work[id].s || 1) * 100); $('leSize').value = v; $('leSizeV').textContent = v + '%'; }
+  else $('leSizeV').textContent = '';
+}
+function closeLayoutEditor(save) {
+  if (LE.sel) $(LE.sel).classList.remove('leSel');
+  if (save) { LAYOUT = LE.work; S.btnOpacity = LE.op; try { localStorage.setItem('wa-layout', JSON.stringify(LAYOUT)); } catch (e) {} saveSettings(); }
+  applyLayout(LAYOUT);
+  if (LE.touchWasHidden) $('touch').classList.add('hide');
+  if (!LE.menuWasHidden) $('menu').classList.remove('hide');
+  $('tFire2').classList.toggle('hide', !isTouch || !S.leftFire);
+  $('layoutEd').classList.add('hide');
+  LE = null;
+  $('settings').classList.remove('hide');
+}
+$('layoutEd').addEventListener('pointerdown', e => {
+  if (!LE || $('leBar').contains(e.target)) return;
+  e.preventDefault();
+  let hit = null, best = 1e9;
+  for (const id of LAYOUT_IDS) {
+    const el = $(id); if (el.classList.contains('hide')) continue;
+    const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, d = Math.hypot(e.clientX - cx, e.clientY - cy);
+    if (d < Math.max(r.width, r.height) / 2 + 12 && d < best) { best = d; hit = id; }
+  }
+  selectBtn(hit);
+  if (hit) { const p = LE.work[hit]; LE.drag = { id: hit, pid: e.pointerId, dx: p.x * innerWidth - e.clientX, dy: p.y * innerHeight - e.clientY }; }
+});
+$('layoutEd').addEventListener('pointermove', e => {
+  if (!LE || !LE.drag || e.pointerId !== LE.drag.pid) return;
+  e.preventDefault();
+  const p = LE.work[LE.drag.id];
+  p.x = Math.min(0.98, Math.max(0.02, (e.clientX + LE.drag.dx) / innerWidth));
+  p.y = Math.min(0.98, Math.max(0.02, (e.clientY + LE.drag.dy) / innerHeight));
+  applyLayout(LE.work);
+});
+const leEnd = e => { if (LE && LE.drag && e.pointerId === LE.drag.pid) LE.drag = null; };
+$('layoutEd').addEventListener('pointerup', leEnd); $('layoutEd').addEventListener('pointercancel', leEnd);
+$('leSize').addEventListener('input', () => { if (!LE || !LE.sel) return; LE.work[LE.sel].s = $('leSize').value / 100; $('leSizeV').textContent = $('leSize').value + '%'; applyLayout(LE.work); });
+$('leOp').addEventListener('input', () => { if (!LE) return; LE.op = +$('leOp').value; $('leOpV').textContent = LE.op + '%'; document.documentElement.style.setProperty('--bo', LE.op / 100); });
+$('leReset').onclick = () => { if (!LE) return; selectBtn(null); applyLayout({}); LE.work = {}; LE.op = 100; $('leOp').value = 100; $('leOpV').textContent = '100%'; document.documentElement.style.setProperty('--bo', 1);
+  for (const id of LAYOUT_IDS) { if ($(id).classList.contains('hide')) continue; const r = $(id).getBoundingClientRect(); LE.work[id] = { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight, s: 1 }; }
+  applyLayout(LE.work); };
+$('leMove').onclick = () => $('leBar').classList.toggle('down');
+$('leCancel').onclick = () => closeLayoutEditor(false);
+$('leSave').onclick = () => closeLayoutEditor(true);
+$('openLayout').onclick = openLayoutEditor;
+if (isTouch) $('openLayout').classList.remove('hide');
+
 function openSettings() {
   settingsOpen = true; firing = false;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -1330,6 +1436,7 @@ function applySettings() {
   }
   $('fps').classList.toggle('hide', !(S.fps && playing));
   document.documentElement.style.setProperty('--bs', { small: 0.85, normal: 1, large: 1.15 }[S.btnSize] || 1);
+  if (!LE) applyLayout(LAYOUT);
   $('tFire2').classList.toggle('hide', !isTouch || !S.leftFire);
   if (net && net.w) net.w.setDifficulty(S.difficulty);
 }

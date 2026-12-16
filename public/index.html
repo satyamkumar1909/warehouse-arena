@@ -81,6 +81,24 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 #board tr.me td{color:#ffc629}
 #board .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
 
+/* Player ID card */
+#prof{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:10px 12px;margin:4px 0 12px}
+.pRow{display:flex;align-items:center;gap:12px}
+.lvBadge{flex:none;width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffd96a,#e09b12);color:#1a1300;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;box-shadow:0 0 0 3px rgba(255,198,41,.25)}
+.lvBadge small{font:700 10px system-ui,sans-serif;letter-spacing:1px}.lvBadge b{font:800 20px system-ui,sans-serif}
+.pMain{min-width:0}.pName{display:flex;align-items:center;gap:6px;font-size:18px}
+.pName b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pEdit{border:0;background:rgba(255,255,255,.1);color:#ffc629;border-radius:5px;width:30px;height:28px;font-size:15px;cursor:pointer;flex:none}
+.pId{font-size:13px;color:#9aa0a8;user-select:all}
+.xpBar{height:8px;margin:10px 0 4px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden}
+#pXp{height:100%;width:0;background:linear-gradient(90deg,#ff7a18,#ffc629);transition:width .6s}
+.pXpText{display:flex;justify-content:space-between;font-size:12px;color:#9aa0a8}
+#pRename{margin-top:10px}#pRename input{margin-bottom:8px}
+.pBtns{display:flex;gap:8px}.pBtns .btn{margin:0;min-height:40px}
+.pNote{font-size:12px;color:#9aa0a8;margin-top:6px}
+#pMsg{font-size:14px;margin-top:6px;color:#ffc629;min-height:0}
+#pMsg.lvup{font-weight:700;font-size:16px;text-align:center;animation:lvup .8s ease 2}
+@keyframes lvup{50%{transform:scale(1.08)}}
 /* Update screen */
 #upd{position:fixed;inset:0;z-index:100;background:#000;transition:opacity .5s}
 #upd.gone{opacity:0;pointer-events:none}
@@ -255,8 +273,28 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
   <div class="card">
     <h1 class="stencil">BATTLE ARENA<span>WAREHOUSE WARS</span></h1>
     <p>Free for all in a 3D warehouse. First to 25 kills wins the round.</p>
-    <label for="name">Your name</label>
-    <input id="name" maxlength="14" autocomplete="off" placeholder="Player">
+    <!-- Player ID card (shown when the server gave this phone a player ID) -->
+    <div id="prof" class="hide">
+      <div class="pRow">
+        <div class="lvBadge"><small>LV</small><b id="pLv">1</b></div>
+        <div class="pMain">
+          <div class="pName"><b id="pName">Player</b><button type="button" class="pEdit" id="pEdit" aria-label="Change name">&#9998;</button></div>
+          <div class="pId">ID: <span id="pId">-</span></div>
+        </div>
+      </div>
+      <div class="xpBar"><div id="pXp"></div></div>
+      <div class="pXpText"><span id="pXpText">0 / 200 XP</span><span id="pToday"></span></div>
+      <div id="pRename" class="hide">
+        <input id="pNewName" maxlength="14" autocomplete="off" placeholder="New name">
+        <div class="pBtns"><button type="button" class="btn y" id="pSave">Save</button><button type="button" class="btn g" id="pCancel">Cancel</button></div>
+        <div class="pNote" id="pNote">Name can be changed once a day.</div>
+      </div>
+      <div id="pMsg"></div>
+    </div>
+    <div id="guestName">
+      <label for="name">Your name</label>
+      <input id="name" maxlength="14" autocomplete="off" placeholder="Player">
+    </div>
     <button class="btn y" id="online">Play Online</button>
     <button class="btn g" id="offline">Play vs Bots</button>
     <button class="btn g" id="openChar">Character</button>
@@ -380,6 +418,85 @@ $('name').value = savedName;
 const SERVER = String(window.WA_SERVER || '').trim();
 const canOnline = !!SERVER || ((location.protocol === 'http:' || location.protocol === 'https:') && location.hostname !== 'appassets.androidplatform.net');
 if (!canOnline) { $('online').classList.add('hide'); }
+
+// ---------- Player ID and level ----------
+// The server gives every phone a permanent 10-digit player ID. Name, level and XP are kept on the server.
+// The phone keeps the ID and a secret token (so nobody else can use the ID).
+const API = SERVER ? SERVER.replace(/^ws(s?):\/\//, 'http$1://').replace(/\/ws\/?$/, '') : '';
+let ACCT = null, PROFILE = null;
+try { ACCT = JSON.parse(localStorage.getItem('wa-acct') || 'null'); } catch (e) {}
+if (!ACCT || !/^\d{10}$/.test(ACCT.id || '') || !ACCT.token) ACCT = null;
+function api(path, body) {
+  return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json().catch(() => ({})).then(j => Object.assign({ status: r.status }, j)));
+}
+function showProfile(p) {
+  PROFILE = p;
+  $('prof').classList.remove('hide'); $('guestName').classList.add('hide');
+  $('pName').textContent = p.name; $('name').value = p.name;
+  try { localStorage.setItem('wa-name', p.name); } catch (e) {}
+  $('pId').textContent = p.id; $('pLv').textContent = p.level;
+  const max = p.level >= p.maxLevel;
+  $('pXp').style.width = (max ? 100 : Math.min(100, p.levelXp / p.levelNeed * 100)).toFixed(1) + '%';
+  $('pXpText').textContent = max ? 'MAX LEVEL' : `${p.levelXp} / ${p.levelNeed} XP`;
+  $('pToday').textContent = p.todayXp >= p.dailyCap ? 'Daily XP limit reached' : `Today ${p.todayXp} / ${p.dailyCap} XP`;
+}
+function profMsg(text, lvup) { $('pMsg').textContent = text; $('pMsg').classList.toggle('lvup', !!lvup); }
+async function initAccount() {
+  if (!canOnline || !window.fetch) return;
+  try {
+    if (ACCT) {
+      const r = await api('/api/account/me', ACCT);
+      if (r.profile) return showProfile(r.profile);
+      if (r.status !== 401) return; // server busy: keep the saved ID, try again next time
+      ACCT = null; // this ID is no longer on the server
+    }
+    const r = await api('/api/account/create', { name: savedName, device: DEVICE });
+    if (r.token && r.profile) {
+      ACCT = { id: r.profile.id, token: r.token };
+      try { localStorage.setItem('wa-acct', JSON.stringify(ACCT)); } catch (e) {}
+      showProfile(r.profile);
+      profMsg('Your player ID is ready!');
+    }
+  } catch (e) { /* offline: play as guest */ }
+}
+// After a match: show the XP earned and level ups
+async function refreshProfile() {
+  if (!ACCT || !PROFILE) return;
+  const before = PROFILE;
+  try {
+    const r = await api('/api/account/me', ACCT);
+    if (!r.profile) return;
+    showProfile(r.profile);
+    const gained = r.profile.xp - before.xp;
+    if (r.profile.level > before.level) profMsg(`LEVEL UP! You are now level ${r.profile.level}  (+${gained} XP)`, true);
+    else if (gained > 0) profMsg(`+${gained} XP`);
+    else if (r.profile.todayXp >= r.profile.dailyCap) profMsg('Daily XP limit reached. Come back tomorrow!');
+  } catch (e) {}
+}
+$('pEdit').onclick = () => {
+  const box = $('pRename'), open = box.classList.toggle('hide') === false;
+  if (!open) return;
+  $('pNewName').value = PROFILE ? PROFILE.name : '';
+  const until = PROFILE && PROFILE.canRenameAt ? new Date(PROFILE.canRenameAt) : null;
+  const locked = until && until > new Date();
+  $('pSave').disabled = !!locked;
+  $('pNote').textContent = locked ? `You can change your name again on ${until.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Name can be changed once a day. 3 to 14 letters or numbers.';
+  if (!locked) $('pNewName').focus();
+};
+$('pCancel').onclick = () => $('pRename').classList.add('hide');
+$('pSave').onclick = async () => {
+  const name = $('pNewName').value.trim();
+  $('pSave').disabled = true;
+  try {
+    const r = await api('/api/account/rename', Object.assign({ name }, ACCT));
+    if (r.profile) showProfile(r.profile);
+    if (r.error) { $('pNote').textContent = r.error; }
+    else { $('pRename').classList.add('hide'); profMsg('Name changed!'); }
+  } catch (e) { $('pNote').textContent = 'Could not reach the server. Try again.'; }
+  $('pSave').disabled = false;
+};
+initAccount();
 
 // ---------- Renderer and scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: !isTouch, powerPreference: 'high-performance' });
@@ -545,7 +662,7 @@ class WsNet {
     this.h = h; this.ok = false;
     const ws = this.ws = new WebSocket(SERVER || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'));
     const to = setTimeout(() => { if (!this.ok) { ws.close(); onFail('Server not reachable. Try "Play vs Bots".'); } }, 5000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, skin: mySkin, pid: PID, device: DEVICE }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, skin: mySkin, pid: PID, device: DEVICE, acct: ACCT || undefined }));
     ws.onmessage = ev => {
       const m = JSON.parse(ev.data);
       if (m.t === 'welcome') { this.ok = true; clearTimeout(to); h.welcome(m.id); }
@@ -753,8 +870,8 @@ let botSess = null;
 function flushBotReport() {
   if (!botSess || !canOnline || location.hostname === 'appassets.androidplatform.net') return;
   const seconds = Math.round((Date.now() - botSess.start) / 1000);
-  const body = JSON.stringify({ pid: PID, name: me.name || $('name').value || 'Player', device: DEVICE, seconds, kills: botSess.kills, deaths: botSess.deaths, headshots: botSess.headshots });
-  try { navigator.sendBeacon('/api/report', new Blob([body], { type: 'application/json' })); } catch (e) {}
+  const body = JSON.stringify({ pid: PID, acct: ACCT || undefined, name: me.name || $('name').value || 'Player', device: DEVICE, seconds, kills: botSess.kills, deaths: botSess.deaths, headshots: botSess.headshots });
+  try { navigator.sendBeacon(API + '/api/report', new Blob([body], { type: 'text/plain' })); } catch (e) {}
   botSess = { start: Date.now(), kills: 0, deaths: 0, headshots: 0 };
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushBotReport(); });
@@ -805,6 +922,8 @@ function stopPlaying(msg) {
   $('gear').classList.add('hide'); $('fps').classList.add('hide');
   $('msg').style.color = '#ff8a7a'; $('msg').textContent = msg || '';
   if (document.pointerLockElement) document.exitPointerLock();
+  profMsg('');
+  setTimeout(refreshProfile, 1500); // the server adds XP when the session ends
 }
 
 // ---------- Main loop ----------

@@ -37,18 +37,39 @@
   }
 
   // ---------- Rifle (simple low-poly model) ----------
-  const gunMat = new THREE.MeshLambertMaterial({ color: '#16181b' });
-  const gunMat2 = new THREE.MeshLambertMaterial({ color: '#2c3036' });
+  // All parts are merged into one mesh with vertex colours, so each rifle costs a single draw call.
+  let rifleGeo = null;
+  const rifleMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  function buildRifleGeo() {
+    const dark = new THREE.Color('#16181b'), light = new THREE.Color('#2c3036');
+    const parts = [
+      [0.07, 0.1, 0.5, 0, 0, -0.1, dark],        // body
+      [0.03, 0.03, 0.32, 0, 0.02, -0.5, light],  // barrel
+      [0.06, 0.12, 0.2, 0, -0.02, 0.24, dark],   // stock
+      [0.05, 0.16, 0.07, 0, -0.12, -0.12, dark], // magazine
+      [0.04, 0.1, 0.05, 0, -0.09, 0.04, dark],   // grip
+      [0.03, 0.05, 0.12, 0, 0.08, -0.06, light]  // sight
+    ];
+    const pos = [], nor = [], col = [], idx = [];
+    for (const [w, h, d, x, y, z, c] of parts) {
+      const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z);
+      const base = pos.length / 3, P = g.attributes.position.array, N = g.attributes.normal.array;
+      for (let i = 0; i < P.length; i++) { pos.push(P[i]); nor.push(N[i]); }
+      for (let i = 0; i < P.length / 3; i++) col.push(c.r, c.g, c.b);
+      for (const i of g.index.array) idx.push(base + i);
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    return geo;
+  }
   function makeRifle() {
-    const g = new THREE.Group();
-    const part = (w, h, d, x, y, z, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m || gunMat); b.position.set(x, y, z); b.castShadow = true; g.add(b); };
-    part(0.07, 0.1, 0.5, 0, 0, -0.1);               // body
-    part(0.03, 0.03, 0.32, 0, 0.02, -0.5, gunMat2); // barrel
-    part(0.06, 0.12, 0.2, 0, -0.02, 0.24);          // stock
-    part(0.05, 0.16, 0.07, 0, -0.12, -0.12);        // magazine
-    part(0.04, 0.1, 0.05, 0, -0.09, 0.04);          // grip
-    part(0.03, 0.05, 0.12, 0, 0.08, -0.06, gunMat2); // sight
-    return g;
+    if (!rifleGeo) rifleGeo = buildRifleGeo();
+    const m = new THREE.Mesh(rifleGeo, rifleMat); m.castShadow = true;
+    return m;
   }
 
   // Turn `bone` so that its `child` lies in the direction of `target` (world space)

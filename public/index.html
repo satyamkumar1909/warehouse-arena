@@ -322,16 +322,36 @@ floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 const paint = new THREE.MeshBasicMaterial({ color: '#f2c230' });
 [[-8.6, 0, 0.25, 17], [8.6, 0, 0.25, 17], [0, -12, 25, 0.25], [0, 12, 25, 0.25]].forEach(([x, z, w, d]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), paint); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.01, z); scene.add(m); });
 
-for (const b of A.MAP) {
-  const base = TEX[b.k] || TEX.crate;
-  const t = base.clone(); t.needsUpdate = true;
-  const scale = b.k === 'crate' ? 1 : b.k === 'barrier' ? 1 : 3;
-  t.repeat.set(Math.max(1, Math.round(Math.max(b.w, b.d) / scale)), Math.max(1, Math.round(b.h / (b.k === 'crate' ? 1 : 2))));
-  const mat = new THREE.MeshLambertMaterial({ map: t });
-  const m = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), mat);
-  m.position.set(b.x, b.h / 2, b.z);
-  m.castShadow = b.h > 0.5; m.receiveShadow = true;
-  scene.add(m);
+// All boxes that share a texture are merged into one mesh (8 draw calls instead of 48).
+// The texture repeat is baked into the UVs so the look stays the same.
+{
+  const groups = {};
+  for (const b of A.MAP) {
+    const k = TEX[b.k] ? b.k : 'crate';
+    const scale = b.k === 'crate' ? 1 : b.k === 'barrier' ? 1 : 3;
+    const rx = Math.max(1, Math.round(Math.max(b.w, b.d) / scale)), ry = Math.max(1, Math.round(b.h / (b.k === 'crate' ? 1 : 2)));
+    const g = new THREE.BoxGeometry(b.w, b.h, b.d); g.translate(b.x, b.h / 2, b.z);
+    const uv = g.attributes.uv.array; for (let i = 0; i < uv.length; i += 2) { uv[i] *= rx; uv[i + 1] *= ry; }
+    (groups[k + (b.h > 0.5 ? '' : ':low')] = groups[k + (b.h > 0.5 ? '' : ':low')] || { k, cast: b.h > 0.5, list: [] }).list.push(g);
+  }
+  for (const key in groups) {
+    const { k, cast, list } = groups[key];
+    const pos = [], nor = [], uvs = [], idx = [];
+    for (const g of list) {
+      const base = pos.length / 3;
+      pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); uvs.push(...g.attributes.uv.array);
+      for (const i of g.index.array) idx.push(base + i);
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: TEX[k] }));
+    m.castShadow = cast; m.receiveShadow = true;
+    scene.add(m);
+  }
 }
 // Shed roof beams and lamps (visual only, high up so they never block the camera)
 const beamMat = new THREE.MeshLambertMaterial({ color: '#3b4148' });
@@ -770,7 +790,12 @@ function animChar(ch, x, y, z, yaw, mv, dead, dt, pitch, crouch) {
   if (ch.legs.length) { ch.legs[0].rotation.x = sw; ch.legs[1].rotation.x = -sw; }
   const tz = dead ? 1.5 : 0;
   ch.body.rotation.z += (tz - ch.body.rotation.z) * Math.min(1, dt * 8);
-  if (ch.update) ch.update(dt, mv, pitch, dead, crouch);
+  if (ch.update) {
+    // Far-away players animate at half rate to save CPU on weak phones
+    const far = ch !== myChar && Math.hypot(x - camera.position.x, z - camera.position.z) > 25;
+    ch.animAcc = (ch.animAcc || 0) + dt;
+    if (!far || (ch.animTick = !ch.animTick)) { ch.update(ch.animAcc, mv, pitch, dead, crouch); ch.animAcc = 0; }
+  }
   const bob = dead ? 0.15 : 0;
   ch.body.position.y += (bob - ch.body.position.y) * Math.min(1, dt * 12);
   if (ch.flashT > 0) { ch.flashT -= dt; if (ch.flashT <= 0) ch.flash.visible = false; }
@@ -780,6 +805,7 @@ let fpsN = 0, fpsT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   fpsN++; if (now - fpsT > 500) { if (S.fps) $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' FPS'; fpsN = 0; fpsT = now; }
+  autoQuality(now);
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (playing && net && myId) {
     // Local movement
@@ -908,14 +934,40 @@ $('setBody').addEventListener('input', e => {
   saveSettings(); applySettings();
 });
 
-let lastGfx = '';
+let lastGfx = '', maxPR = 1, dynPR = 1;
+// Keeps the game smooth on weak phones: lowers the render resolution when FPS drops,
+// raises it again when there is headroom, and switches to Low quality if that is not enough.
+let aqN = 0, aqT = 0, aqStart = 0, aqSlow = 0;
+function autoQuality(now) {
+  if (!playing || settingsOpen || document.hidden) { aqN = 0; aqT = now; aqStart = 0; return; }
+  if (!aqStart) { aqStart = now; aqT = now; aqN = 0; return; }
+  aqN++;
+  if (now - aqStart < 2500 || now - aqT < 1000) return; // ignore the first seconds while things load
+  const fps = aqN * 1000 / (now - aqT); aqN = 0; aqT = now;
+  if (fps < 28 && dynPR > 0.5) { dynPR = Math.max(0.5, +(dynPR - 0.1).toFixed(2)); renderer.setPixelRatio(dynPR); }
+  else if (fps > 52 && dynPR < maxPR) { dynPR = Math.min(maxPR, +(dynPR + 0.05).toFixed(2)); renderer.setPixelRatio(dynPR); }
+  aqSlow = fps < 24 ? aqSlow + 1 : 0;
+  if (aqSlow >= 3 && S.gfx !== 'low') {
+    aqSlow = 0; S.gfx = 'low'; saveSettings(); applySettings(); dynPR = Math.min(dynPR, maxPR); renderer.setPixelRatio(dynPR);
+    showToast('Graphics set to Low for smoother play');
+  }
+}
+function showToast(t) {
+  let el = $('waToast');
+  if (!el) { el = document.createElement('div'); el.id = 'waToast'; el.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#fff;padding:8px 14px;border-radius:8px;font:600 13px system-ui,sans-serif;z-index:50;pointer-events:none;transition:opacity .4s'; document.body.appendChild(el); }
+  el.textContent = t; el.style.opacity = 1; clearTimeout(el._t); el._t = setTimeout(() => el.style.opacity = 0, 2600);
+}
 function applySettings() {
   camera.fov = S.fov; camera.updateProjectionMatrix();
   if (S.gfx !== lastGfx) {
     lastGfx = S.gfx;
     const pr = { low: 0.75, medium: isTouch ? 1.1 : 1.25, high: isTouch ? 1.6 : 2 }[S.gfx] || 1;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, pr));
+    maxPR = dynPR = Math.min(devicePixelRatio || 1, pr);
+    renderer.setPixelRatio(dynPR);
     renderer.setSize(innerWidth, innerHeight);
+    // Low: see less far, so far-away boxes are skipped
+    const low = S.gfx === 'low';
+    scene.fog.near = low ? 28 : 45; scene.fog.far = low ? 80 : 120; camera.far = low ? 90 : 200; camera.updateProjectionMatrix();
     const shadows = S.gfx !== 'low', size = S.gfx === 'high' ? 2048 : 1024;
     if (sun.shadow.map && sun.shadow.mapSize.x !== size) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     sun.shadow.mapSize.set(size, size);
@@ -966,6 +1018,7 @@ addEventListener('devicemotion', e => {
 applySettings();
 
 // Offline support and app install (PWA)
+if (/[?&]debug\b/.test(location.search)) window.__wa = { renderer, scene, camera, get me() { return me; }, get others() { return others; }, get myChar() { return myChar; } };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 </script>

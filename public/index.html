@@ -39,6 +39,10 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;cursor:pointer;border:0}
 #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
 #cross{position:absolute;left:50%;top:50%;width:26px;height:26px;transform:translate(-50%,-50%)}
 #cross:before,#cross:after{content:'';position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross.on:before,#cross.on:after{background:#ff4d4d}
+.dmgnum{position:absolute;left:50%;top:44%;font:700 22px Rajdhani,sans-serif;color:#fff;text-shadow:0 2px 4px #000;pointer-events:none;animation:dmgUp .7s ease-out forwards}
+.dmgnum.head{color:#ff4d4d;font-size:26px}
+@keyframes dmgUp{from{transform:translate(-50%,0);opacity:1}to{transform:translate(-50%,-46px);opacity:0}}
 #cross:before{left:12px;top:0;width:2px;height:26px;clip-path:polygon(0 0,100% 0,100% 35%,0 35%,0 65%,100% 65%,100% 100%,0 100%)}
 #cross:after{top:12px;left:0;height:2px;width:26px;clip-path:polygon(0 0,35% 0,35% 100%,0 100%,0 0,65% 0,100% 0,100% 100%,65% 100%)}
 #hitm{position:absolute;left:50%;top:50%;width:34px;height:34px;transform:translate(-50%,-50%) rotate(45deg);opacity:0}
@@ -204,12 +208,13 @@ try { mySkin = localStorage.getItem('wa-skin') || ''; } catch (e) {}
 if (!AnimeChar.parse(mySkin)) { mySkin = AnimeChar.randomSkin(); try { localStorage.setItem('wa-skin', mySkin); } catch (e) {} }
 
 // ---------- Settings (saved on this device) ----------
-const DEF = { gyro: false, gyroSens: 1, gyroInvertX: false, touchSens: 1, mouseSens: 1, invertY: false, difficulty: 'normal', gfx: isTouch ? 'medium' : 'high', fov: 70, fps: false, volume: 80, btnSize: 'normal', leftFire: true };
+const DEF = { aimAssist: true, gyro: false, gyroSens: 1, gyroInvertX: false, touchSens: 1, mouseSens: 1, invertY: false, difficulty: 'normal', gfx: isTouch ? 'medium' : 'high', fov: 70, fps: false, volume: 80, btnSize: 'normal', leftFire: true };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wa-settings') || '{}')); } catch (e) {}
 function saveSettings() { try { localStorage.setItem('wa-settings', JSON.stringify(S)); } catch (e) {} }
 const SCHEMA = [
   { h: 'Aim' },
+  { k: 'aimAssist', t: 'toggle', l: 'Aim assist', d: 'Shots pull slightly onto an enemy near the crosshair' },
   { k: 'gyro', t: 'toggle', l: 'Gyroscope aim', d: 'Move the phone to aim, together with touch', touch: 1 },
   { k: 'gyroSens', t: 'range', l: 'Gyro sensitivity', min: 0.2, max: 3, step: 0.1, touch: 1 },
   { k: 'gyroInvertX', t: 'toggle', l: 'Invert gyro left/right', d: 'Turn on if turning the phone left moves the aim right', touch: 1 },
@@ -331,11 +336,29 @@ const flashMat = new THREE.SpriteMaterial({ map: canvasTex(64, 64, (g) => { cons
 function makeChar(color, name, showTag, skin) {
   const ch = AnimeChar.build(skin);
   const flash = new THREE.Sprite(flashMat); flash.scale.set(0.55, 0.55, 1); flash.position.copy(ch.muzzle); flash.visible = false; ch.body.add(flash);
-  if (showTag) ch.root.add(nameTag(name, color));
+  if (showTag) {
+    ch.root.add(nameTag(name, color));
+    // Health bar above the name tag, shown once the player has taken damage
+    const c = document.createElement('canvas'); c.width = 128; c.height = 16;
+    const tex = new THREE.CanvasTexture(c);
+    const bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+    bar.scale.set(0.9, 0.11, 1); bar.position.y = 2.68; bar.visible = false; ch.root.add(bar);
+    ch.hpBar = { c, tex, bar, hp: 100 };
+  }
   scene.add(ch.root);
   return Object.assign(ch, { flash, phase: 0, flashT: 0 });
 }
 // Character geometry and materials are shared, so only the name tag is freed
+function setHpBar(ch, hp, dead) {
+  const h = ch.hpBar; if (!h) return;
+  h.bar.visible = !dead && hp < 100;
+  if (hp === h.hp) return;
+  h.hp = hp;
+  const g = h.c.getContext('2d');
+  g.clearRect(0, 0, 128, 16); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, 128, 16);
+  g.fillStyle = hp > 50 ? '#4fd16b' : hp > 25 ? '#f2c230' : '#ff5a4a'; g.fillRect(2, 2, 124 * Math.max(0, hp) / 100, 12);
+  h.tex.needsUpdate = true;
+}
 function disposeChar(ch) { scene.remove(ch.root); ch.root.traverse(o => { if (o.isSprite && o.material.map && o.material !== flashMat) { o.material.map.dispose(); o.material.dispose(); } }); }
 
 // ---------- Effects ----------
@@ -387,7 +410,7 @@ class LocalNet {
   flush() { const e = this.w.takeEvents(); if (e.length) this.h.events(e); this.h.snap(this.w.snapshot()); }
   update(dt) { this.w.step(dt); this.flush(); }
   state(s) { this.w.setState('me', s); }
-  shoot(o, d) { this.w.shoot('me', o, d); }
+  shoot(o, d, claim) { this.w.shoot('me', o, d, claim); }
   reload() { this.w.reload('me'); }
   close() {}
 }
@@ -410,7 +433,7 @@ class WsNet {
   send(o) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
   update() {}
   state(s) { this.send(Object.assign({ t: 'st' }, s)); }
-  shoot(o, d) { this.send({ t: 'shoot', o, d }); }
+  shoot(o, d, claim) { this.send(Object.assign({ t: 'shoot', o, d }, claim || {})); }
   reload() { this.send({ t: 'reload' }); }
   close() { this.ok = false; this.ws.close(); }
 }
@@ -440,6 +463,7 @@ const handlers = {
       let o = others[id];
       if (!o) { o = others[id] = { ch: makeChar(color, name, true, skin), rx: x, ry: y, rz: z, ryaw: yaw }; }
       o.d = { name, x, y, z, yaw, pitch, hp, kills, deaths, dead: !!dead, bot, color, mv };
+      setHpBar(o.ch, hp, !!dead);
     }
     for (const id in others) if (!seen[id]) { disposeChar(others[id].ch); delete others[id]; }
     if (s.ph === 'end') showBoard(true); else if (!boardHeld) $('board').classList.add('hide');
@@ -456,7 +480,7 @@ const handlers = {
         gunSound(Math.max(0, 1 - dist / 60) * 0.8);
       } else if (e.t === 'hit') {
         if (e.v === myId) { flashDamage(); }
-        if (e.a === myId) { hitMarker(e.head); }
+        if (e.a === myId) { hitMarker(e.head); dmgNumber(e.dmg, e.head); }
       } else if (e.t === 'kill') {
         addFeed(e);
         if (e.v === myId) { killerName = names[e.k] || 'someone'; respawnAt = performance.now() + C.RESPAWN_MS; }
@@ -490,6 +514,11 @@ let popT = 0;
 function popup(t) { $('popup').textContent = t; $('popup').style.opacity = 1; clearTimeout(popT); popT = setTimeout(() => $('popup').style.opacity = 0, 1300); }
 let hmT = 0;
 function hitMarker(head) { const h = $('hitm'); h.style.color = head ? '#ff4d4d' : '#fff'; h.style.opacity = 1; clearTimeout(hmT); hmT = setTimeout(() => h.style.opacity = 0, 140); tick(head ? 1400 : 1000, 0.05, 0.05); }
+function dmgNumber(n, head) {
+  const el = document.createElement('div'); el.className = 'dmgnum' + (head ? ' head' : '');
+  el.textContent = n; el.style.marginLeft = (Math.random() * 40 - 20) + 'px';
+  $('hud').appendChild(el); setTimeout(() => el.remove(), 750);
+}
 let dmT = 0;
 function flashDamage() { $('dmg').style.opacity = 1; clearTimeout(dmT); dmT = setTimeout(() => $('dmg').style.opacity = 0, 180); }
 let boardHeld = false;
@@ -630,30 +659,50 @@ function stopPlaying(msg) {
 const tmpV = new THREE.Vector3(), fwd = new THREE.Vector3(), right = new THREE.Vector3();
 let lastT = performance.now();
 
+function visibleEnemies() {
+  const ps = {};
+  for (const id in others) { const o = others[id]; if (o.d && !o.d.dead) ps[id] = { x: o.rx, y: o.ry, z: o.rz, dead: false }; }
+  return ps;
+}
+// What is under the crosshair: { co, cd, t, hp } (camera ray)
+function crosshairTarget() {
+  camera.getWorldDirection(tmpV);
+  const co = [camera.position.x, camera.position.y, camera.position.z], cd = [tmpV.x, tmpV.y, tmpV.z];
+  const ps = visibleEnemies();
+  const tw = A.rayWorld(co, cd, 150), hp = A.rayPlayers(co, cd, ps, null, tw);
+  return { co, cd, ps, t: hp ? hp.t : tw, hp };
+}
 function aimAndShoot(now) {
   if (me.dead || me.reloading || me.ammo <= 0) { if (me.ammo <= 0 && !me.reloading && firing) net.reload(); return; }
   if (now - lastShotT < C.FIRE_MS) return;
   lastShotT = now;
-  // Where the crosshair points (camera ray), then fire from the eye toward that point
-  camera.getWorldDirection(tmpV);
-  const co = [camera.position.x, camera.position.y, camera.position.z], cd = [tmpV.x, tmpV.y, tmpV.z];
-  const tw = A.rayWorld(co, cd, 150);
-  const ps = {};
-  for (const id in others) { const o = others[id]; if (o.d && !o.d.dead) ps[id] = { x: o.rx, y: o.ry, z: o.rz, dead: false }; }
-  const hp = A.rayPlayers(co, cd, ps, null, tw);
-  const t = hp ? hp.t : tw;
-  const target = [co[0] + cd[0] * t, co[1] + cd[1] * t, co[2] + cd[2] * t];
+  const ct = crosshairTarget();
   const eye = [me.x, me.y + C.EYE, me.z];
+  let target = [ct.co[0] + ct.cd[0] * ct.t, ct.co[1] + ct.cd[1] * ct.t, ct.co[2] + ct.cd[2] * ct.t];
+  let claim = ct.hp ? { tid: ct.hp.id, zone: ct.hp.zone } : null;
+  // Aim assist: an enemy close to the crosshair (within ~4 degrees) and in sight
+  if (!claim && S.aimAssist) {
+    let best = null, bestA = 0.07;
+    for (const id in ct.ps) {
+      const q = ct.ps[id], c = [q.x, q.y + 1.15, q.z];
+      const v = [c[0] - ct.co[0], c[1] - ct.co[1], c[2] - ct.co[2]], dist = Math.hypot(v[0], v[1], v[2]);
+      const ang = Math.acos(Math.max(-1, Math.min(1, (v[0] * ct.cd[0] + v[1] * ct.cd[1] + v[2] * ct.cd[2]) / dist)));
+      if (ang < bestA && dist < 60) {
+        const de = A.norm([c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]]), de2 = Math.hypot(c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]);
+        if (A.rayWorld(eye, de, de2) >= de2 - 0.3) { bestA = ang; best = { id, c }; }
+      }
+    }
+    if (best) { target = best.c; claim = { tid: best.id, zone: 'body' }; }
+  }
   let d = A.norm([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]);
-  // small spread, bigger when moving or in the air
-  const spread = 0.008 + me.mv * 0.02 + (me.vy !== 0 ? 0.03 : 0);
+  const spread = 0.006 + me.mv * 0.012 + (me.vy !== 0 ? 0.02 : 0);
   d = A.norm([d[0] + (Math.random() - .5) * spread, d[1] + (Math.random() - .5) * spread, d[2] + (Math.random() - .5) * spread]);
-  net.shoot(eye, d);
-  if (mode !== 'online') me.ammo--; // local display, server value arrives with the next snapshot
+  net.shoot(eye, d, claim);
   // local effects
-  const tw2 = A.rayWorld(eye, d, 150), hp2 = A.rayPlayers(eye, d, ps, null, tw2), t2 = hp2 ? hp2.t : tw2;
-  if (myChar) { tracer(muzzle(myChar), [eye[0] + d[0] * t2, eye[1] + d[1] * t2, eye[2] + d[2] * t2], !!hp2); myChar.flash.visible = true; myChar.flashT = 0.05; }
-  gunSound(1); recoil += 0.018;
+  const tw2 = A.rayWorld(eye, d, 150), hp2 = A.rayPlayers(eye, d, ct.ps, null, tw2);
+  const t2 = claim ? Math.hypot(target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]) : (hp2 ? hp2.t : tw2);
+  if (myChar) { tracer(muzzle(myChar), [eye[0] + d[0] * t2, eye[1] + d[1] * t2, eye[2] + d[2] * t2], !!(claim || hp2)); myChar.flash.visible = true; myChar.flashT = 0.05; }
+  gunSound(1); recoil += 0.006;
 }
 
 function updateCamera(dt) {
@@ -708,7 +757,7 @@ function frame(now) {
     if (!(settingsOpen && mode !== 'online')) net.update(dt); // vs bots pauses while settings are open
 
     // Others: smooth toward the latest snapshot
-    const k = Math.min(1, dt * 14);
+    const k = mode === 'online' ? Math.min(1, dt * 18) : 1;
     for (const id in others) {
       const o = others[id]; if (!o.d) continue;
       o.rx += (o.d.x - o.rx) * k; o.ry += (o.d.y - o.ry) * k; o.rz += (o.d.z - o.rz) * k;
@@ -717,6 +766,7 @@ function frame(now) {
     }
     if (myChar) animChar(myChar, me.x, me.y, me.z, me.yaw, me.mv, me.dead, dt, me.pitch);
     updateCamera(dt);
+    if (!me.dead) { const ct = crosshairTarget(); $('cross').classList.toggle('on', !!ct.hp); }
     updateHud();
   } else {
     // Menu: slow orbit around the warehouse

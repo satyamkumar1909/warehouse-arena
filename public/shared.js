@@ -13,7 +13,7 @@
     GRAV: 20,
     STEP: 0.55,          // max step-up height without jumping
     HP: 100,
-    DMG_BODY: 20, DMG_HEAD: 45, DMG_LEGS: 14,
+    DMG_BODY: 25, DMG_HEAD: 50, DMG_LEGS: 18,
     FIRE_MS: 115,
     MAG: 30,
     RELOAD_MS: 1700,
@@ -271,7 +271,8 @@
       if (p && !p.dead && p.ammo < C.MAG && this.now >= p.reloadUntil) p.reloadUntil = this.now + C.RELOAD_MS;
     }
 
-    shoot(id, o, d) {
+    // claim = { tid, zone }: what the shooter saw under the crosshair (humans only)
+    shoot(id, o, d, claim) {
       const p = this.players[id];
       if (!p || p.dead || this.phase !== 'play') return;
       if (this.now - p.lastShot < C.FIRE_MS * 0.8) return;
@@ -284,7 +285,17 @@
       if (!Array.isArray(o) || Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) > 2) o = eye;
       d = norm(d);
       const tw = rayWorld(o, d, C.RANGE);
-      const hit = rayPlayers(o, d, this.players, id, tw);
+      let hit = rayPlayers(o, d, this.players, id, tw);
+      // Favour the shooter: the target on their screen is slightly behind its server position,
+      // so accept a claimed hit if the shot passes close to the target and no wall is in between.
+      if (!hit && claim && !p.bot && claim.tid !== id && this.players[claim.tid] && !this.players[claim.tid].dead) {
+        const t = this.players[claim.tid], c = [t.x, t.y + 1.15, t.z];
+        const v = [c[0] - o[0], c[1] - o[1], c[2] - o[2]], sAlong = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
+        if (sAlong > 0 && sAlong < tw + 0.3) {
+          const off = Math.hypot(c[0] - (o[0] + d[0] * sAlong), c[1] - (o[1] + d[1] * sAlong), c[2] - (o[2] + d[2] * sAlong));
+          if (off < 1.3) hit = { t: sAlong, id: claim.tid, zone: claim.zone === 'head' && off < 0.6 ? 'head' : claim.zone === 'legs' ? 'legs' : 'body' };
+        }
+      }
       const t = hit ? hit.t : tw;
       const e = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
       this.events.push({ t: 'shot', f: id, o: o.map(v => +v.toFixed(2)), e: e.map(v => +v.toFixed(2)), h: hit ? 1 : 0 });

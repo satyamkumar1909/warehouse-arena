@@ -23,6 +23,13 @@
   const LOWER = /(Hips|UpLeg|Leg|Foot|ToeBase|Toe_End)\./;
   let base = null, clips = null, readyResolve, readyReject;
   const ready = new Promise((res, rej) => { readyResolve = res; readyReject = rej; });
+  // Extra textures for the soldier (loaded next to swat.glb)
+  const detailMaps = { normal: null, spec: null }, baseMat = {};
+  let useDetail = true;
+  const allChars = new Set();
+  function loadDetail(url) {
+    return new Promise(res => new THREE.TextureLoader().load(url, t => res(t), undefined, () => res(null)));
+  }
   let gunMesh = null; // the textured M4 from m4.glb (falls back to the built-in model if it fails to load)
   function loadGun(url) {
     return new Promise(res => new THREE.GLTFLoader().load(url, g => {
@@ -35,7 +42,9 @@
     }, undefined, () => res()));
   }
   function load(url, gunUrl) {
-    const gunReady = gunUrl ? loadGun(gunUrl) : Promise.resolve();
+    const gunReady = Promise.all([gunUrl ? loadGun(gunUrl) : null,
+      loadDetail('swat_n.jpg').then(t => { detailMaps.normal = t; }),
+      loadDetail('swat_s.jpg').then(t => { detailMaps.spec = t; })]);
     new THREE.GLTFLoader().load(url, g => gunReady.then(() => {
       base = g.scene;
       base.rotation.y = Math.PI; // the model faces +z; the game's forward is -z
@@ -49,7 +58,12 @@
         if (!o.isMesh) return;
         o.castShadow = true; o.frustumCulled = false;
         const m = o.material; // cheaper lighting than the exported PBR material
-        o.material = new THREE.MeshLambertMaterial({ map: m.map, skinning: true });
+        // Detailed look: the model's own bump (normal) and shine (specular) maps.
+        // On Low graphics a plain, cheaper material is used instead.
+        baseMat.detail = new THREE.MeshPhongMaterial({ map: m.map, skinning: true, normalMap: detailMaps.normal, specularMap: detailMaps.spec,
+          specular: new THREE.Color('#6b6b6b'), shininess: 22, normalScale: new THREE.Vector2(1, 1) });
+        baseMat.plain = new THREE.MeshLambertMaterial({ map: m.map, skinning: true });
+        o.material = useDetail ? baseMat.detail : baseMat.plain;
       });
       readyResolve();
     }), undefined, e => readyReject(e));
@@ -166,7 +180,15 @@
     const model = THREE.SkeletonUtils.clone(base);
     body.add(model);
     const tint = new THREE.Color('#ffffff').lerp(new THREE.Color(SUIT_COLORS[s.outfit]), 0.7).multiplyScalar(1.35); // the camo texture is dark; brighten it a bit
-    model.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color = tint; } });
+    const mats = {};
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      mats.detail = baseMat.detail.clone(); mats.detail.color = tint;
+      mats.plain = baseMat.plain.clone(); mats.plain.color = tint;
+      o.material = useDetail ? mats.detail : mats.plain;
+      mats.mesh = o;
+    });
+    const entry = { mats }; allChars.add(entry);
 
     const bone = n => model.getObjectByName('mixamorig' + n);
     const B = { rh: bone('RightHand'), lh: bone('LeftHand'), sp: [bone('Spine'), bone('Spine1'), bone('Spine2')] };
@@ -186,7 +208,7 @@
     }
     const death = mixer.clipAction(clips.Death);
     death.setLoop(THREE.LoopOnce, 1); death.clampWhenFinished = true;
-    let wasDead = false, wasAiming = false;
+    let wasDead = false, wasAiming = false, kick = 0;
     mixer.update(Math.random() * 2);
 
     function update(dt, mv, pitch, dead, crouch, rel, aiming) {
@@ -236,6 +258,9 @@
         _q.setFromAxisAngle(UP, ang / 3);
         for (const b of B.sp) { worldRotate(b, _q); b.updateMatrixWorld(true); }
       }
+      // Recoil: each shot jolts the upper body back a little, then it settles
+      kick = Math.max(0, kick - dt * 9);
+      pitch = (pitch || 0) + kick * 0.09;
       // Look up/down by bending the spine
       if (pitch) {
         _r.set(1, 0, 0).transformDirection(body.matrixWorld);
@@ -258,8 +283,13 @@
       muzzle.copy(tip).applyMatrix4(rifle.matrix);
     }
 
-    return { root: rootG, body, legs: [], update, muzzle };
+    return { root: rootG, body, legs: [], update, muzzle, recoil() { kick = Math.min(1.4, kick + 1); }, dispose() { allChars.delete(entry); } };
   }
 
-  root.AnimeChar = { load, ready: () => ready, build, parse, randomSkin, SUIT_COLORS, SUIT_NAMES, VISOR_COLORS };
+  // Low graphics: plain material (no bump/shine maps) for every soldier
+  function setDetail(on) {
+    useDetail = !!on;
+    for (const e of allChars) if (e.mats.mesh) e.mats.mesh.material = useDetail ? e.mats.detail : e.mats.plain;
+  }
+  root.AnimeChar = { load, ready: () => ready, build, parse, randomSkin, setDetail, SUIT_COLORS, SUIT_NAMES, VISOR_COLORS };
 })(typeof self !== 'undefined' ? self : this);
